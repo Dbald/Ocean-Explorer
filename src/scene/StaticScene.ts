@@ -627,3 +627,20 @@ export class StaticScene {
     this.root.remove();
   }
 }
+
+/**
+ * A small picture of each dive for the intro's cards, drawn from the same
+ * illustrations as the scenes: the reef, the reef under sargassum, the open
+ * ocean, and the midnight zone glowing in the dark.
+ */
+export function diveThumbnail(kind: 'reef' | 'changing' | 'ocean' | 'deep') {
+  const art =
+    kind === 'reef'
+      ? illustration('reef', null)
+      : kind === 'changing'
+        ? `${illustration('reef', null)}${sargassumOverlay('reef')}`
+        : kind === 'ocean'
+          ? oceanIllustration('blue', false)
+          : deepIllustration('midnight', false);
+  return `<svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${art}</svg>`;
+}

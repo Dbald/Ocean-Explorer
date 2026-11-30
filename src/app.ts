@@ -5,13 +5,13 @@
 import { Ambience, Narrator, type NarrationState } from './audio/narrator.ts';
 import { foodRelationshipById } from './content/food.ts';
 import { habitatById } from './content/habitats.ts';
-import { COMPOSITE_NOTICE, GUIDING_QUESTION, LESSON_TITLE, OBJECTIVE, PRODUCT_NAME, connectItems, exitQuestions, stepById, steps, videoSegments } from './content/lesson.ts';
+import { COMPOSITE_NOTICE, GUIDING_QUESTION, LESSON_TITLE, PRODUCT_NAME, connectItems, exitQuestions, stepById, steps, videoSegments } from './content/lesson.ts';
 import { CHANGING_QUESTION, CHANGING_TITLE, beltSnapshots, isLitterId, litterById, stepsFor, type CauseId, type ChangingLevel } from './content/changing.ts';
 import { findNarrationId, findableById, spotterNarrationId } from './content/findables.ts';
 import { narrationById } from './content/narration.ts';
 import { recordedAudioFor } from './content/recordings.ts';
 import { organismById, organisms } from './content/organisms.ts';
-import { LIVE_PHASE, OCEAN_PHASE, upcomingPhases } from './content/phases.ts';
+import { upcomingPhases } from './content/phases.ts';
 import { OCEAN_QUESTION, OCEAN_TITLE, chainLinks, feedItems, isOceanAnimal, oceanAnimalsAt, oceanStepsFor, raftFinds, type OceanLevel, type OceanStop } from './content/openOcean.ts';
 import { oceanStep, oceanStopFor, renderMagnifier, renderOceanDock } from './ui/oceanViews.ts';
 import { DEEP_QUESTION, DEEP_TITLE, deepAnimalsAt, deepStepsFor, glowFinds, isDeepAnimal, zoneById, zoneClues, type DeepLevel, type DeepZone } from './content/deepOcean.ts';
@@ -21,7 +21,7 @@ import { currentFindTarget, initialState, reduce, type Action, type LessonState,
 import { clearAll, loadPreferences, loadSession, savePreferences, saveSession, type Preferences } from './lesson/store.ts';
 import { MapView } from './scene/MapView.ts';
 import { ReefScene, webglAvailable, type Viewpoint } from './scene/ReefScene.ts';
-import { StaticScene } from './scene/StaticScene.ts';
+import { StaticScene, diveThumbnail } from './scene/StaticScene.ts';
 import { renderGuide, renderTranscript, SHORTCUTS } from './ui/guide.ts';
 import { btn, esc, ICON } from './ui/html.ts';
 import { changingStep, mapStateFor, remainingLitter, renderChangingDock } from './ui/changingViews.ts';
@@ -42,13 +42,9 @@ export class App {
   /** A saved session from a previous visit, offered as "Resume" on the entry screen. */
   private resumable: LessonState | null = null;
   /** Whether the home panel is showing; hidden, the reef fills the screen. */
-  /**
-   * The entry point: the landing page over the reef ('hero'), the expedition
-   * chooser ('choose'), or the whole reef with one button back ('reef').
-   * Inside The Codex its course page is the landing, so the chooser comes first.
-   */
-  private homeView: 'hero' | 'choose' | 'reef' = 'hero';
-  /** The landing's words rise in once the reef is ready behind them. */
+  /** The entry point: the intro (the reef and the four dives), or the whole reef with one button back. */
+  private homeView: 'intro' | 'reef' = 'intro';
+  /** The intro's sheet rises in once the reef is ready behind it. */
   private heroIn = false;
   private lastEntryHtml = '';
   private prefs: Preferences;
@@ -78,7 +74,6 @@ export class App {
     const params = new URLSearchParams(location.search);
     if (isEmbedded()) {
       document.documentElement.dataset.embed = 'codex';
-      this.homeView = 'choose';
       this.bridge = new CodexBridge({
         onCommand: (cmd) => this.onCodexCommand(cmd),
         extraOrigins: import.meta.env.VITE_CODEX_ORIGINS ?? '',
@@ -113,11 +108,7 @@ export class App {
     const insets = new ResizeObserver(() => this.updateInsets());
     insets.observe($('dock'));
     insets.observe($('entry'));
-    window.addEventListener('resize', () => {
-      // The landing switches between side-by-side and stacked as the window's shape changes.
-      if (this.isLanding()) this.renderEntry();
-      this.updateInsets();
-    });
+    window.addEventListener('resize', () => this.updateInsets());
     this.renderAll();
     this.startPresentation();
     void this.detectVideos();
@@ -781,14 +772,16 @@ export class App {
   }
 
   private isLanding() {
-    return this.state.mode === null && this.homeView === 'hero';
+    return this.state.mode === null && this.homeView === 'intro';
   }
 
   private renderEntry() {
     const entry = $('entry');
     entry.hidden = this.state.mode !== null;
-    document.documentElement.dataset.landing = this.isLanding() ? 'hero' : '';
+    document.documentElement.dataset.landing = this.isLanding() ? 'intro' : '';
     if (entry.hidden) {
+      // Out of the intro, its pictures leave the page too (they share ids with the scene's illustrations).
+      if (this.lastEntryHtml) entry.innerHTML = '';
       this.lastEntryHtml = '';
       return;
     }
@@ -815,161 +808,78 @@ export class App {
       this.updateInsets();
     };
 
-    // The landing page: the reef behind, the words beside it.
-    if (this.homeView === 'hero') return show(this.heroHtml(resumeLabel, draft));
-
-    // Collapsed: the reef gets the whole screen and one button brings the lessons back.
+    // The whole reef: the dives step aside, and one button brings them back.
     if (this.homeView === 'reef') {
       return show(`<div class="home-peek">
-          ${btn('Lessons', 'home-view', { arg: 'choose', cls: 'hero-btn hero-primary', key: 'home-toggle', icon: '☰', aria: 'Show lessons' })}
+          ${btn('Choose a dive', 'home-view', { arg: 'intro', cls: 'primary big', key: 'home-toggle', icon: '▴', aria: 'Show the dives' })}
         </div>`);
     }
-
-    const soon = upcomingPhases
-      .map(
-        (p, i) => `<section class="phase is-soon" aria-labelledby="phase-${esc(p.id)}-title">
-          <div class="phase-head">
-            <span class="phase-num">Phase ${OCEAN_PHASE.number + i + 1}</span>
-            <span class="soon-badge">Coming soon</span>
-          </div>
-          <h2 id="phase-${esc(p.id)}-title">${esc(p.place)}</h2>
-          <p class="small muted">${esc(p.teaser)}</p>
-        </section>`,
-      )
-      .join('');
-
-    show(
-      `<div class="home-panel">
-        <div class="home-head">
-          <div>
-            ${this.bridge ? `<p class="eyebrow">${esc(PRODUCT_NAME)}</p>` : btn('Back', 'home-view', { arg: 'hero', cls: 'home-back', key: 'home-back', icon: '←', aria: 'Back to the start' })}
-            <h1 id="entry-title" tabindex="-1" data-key="entry-title">Choose an expedition</h1>
-          </div>
-          ${btn('Hide lessons', 'home-view', { arg: 'reef', cls: 'ghost icon-btn home-hide', key: 'home-toggle', icon: '✕', aria: 'Hide lessons and show the whole reef' })}
-        </div>
-        <div class="home-scroll">
-          ${r ? `<div class="row entry-actions">${btn(resumeLabel, 'resume', { cls: 'primary big', key: 'entry-resume', icon: '↩' })}</div>` : ''}
-
-          <section class="phase is-live" aria-labelledby="phase-live-title">
-            <div class="phase-head">
-              <span class="phase-num">Phase ${LIVE_PHASE.number}</span>
-              <span class="live-badge">Now exploring</span>
-            </div>
-            <h2 id="phase-live-title">${esc(LIVE_PHASE.place)}</h2>
-            <p class="small muted">${esc(LIVE_PHASE.teaser)}</p>
-
-            <article class="expedition" data-exp="exp1" aria-labelledby="exp1-title">
-              <p class="eyebrow">Expedition 1</p>
-              <h3 id="exp1-title">${esc(LESSON_TITLE)}</h3>
-              <p class="question">${esc(GUIDING_QUESTION)}</p>
-              <details class="exp-more" data-key="exp1-more"><summary>What students learn</summary><p class="small">${esc(OBJECTIVE)}</p></details>
-              <div class="row entry-actions">
-                ${btn('Start lesson', 'start', { arg: 'lesson', cls: r ? 'secondary big' : 'primary big', key: 'entry-start', icon: '▶' })}
-                ${btn('Explore', 'start', { arg: 'explore', cls: 'secondary big', key: 'entry-explore' })}
-                ${btn('Can you find…?', 'find', { cls: 'secondary big', key: 'entry-find', icon: '🔍' })}
-              </div>
-            </article>
-
-            <article class="expedition" data-exp="exp2" aria-labelledby="exp2-title">
-              <p class="eyebrow">Expedition 2</p>
-              <h3 id="exp2-title">${esc(CHANGING_TITLE)}</h3>
-              <p class="question">${esc(CHANGING_QUESTION)}</p>
-              <p class="small">Sargassum, trash and warming water — and how people can help.</p>
-              <div class="row entry-actions">
-                ${btn('Grades 3–6', 'start-changing', { arg: 'older', cls: 'secondary big', key: 'entry-ch-older', icon: '▶' })}
-                ${btn('Little Explorers (TK–2)', 'start-changing', { arg: 'little', cls: 'secondary big', key: 'entry-ch-little', icon: '▶' })}
-              </div>
-            </article>
-          </section>
-
-          <section class="phase is-live" aria-labelledby="phase-ocean-title">
-            <div class="phase-head">
-              <span class="phase-num">Phase ${OCEAN_PHASE.number}</span>
-              <span class="live-badge">New</span>
-            </div>
-            <h2 id="phase-ocean-title">${esc(OCEAN_PHASE.place)}</h2>
-            <p class="small muted">${esc(OCEAN_PHASE.teaser)}</p>
-
-            <article class="expedition" data-exp="exp3" aria-labelledby="exp3-title">
-              <p class="eyebrow">Expedition 3</p>
-              <h3 id="exp3-title">${esc(OCEAN_TITLE)}</h3>
-              <p class="question">${esc(OCEAN_QUESTION)}</p>
-              <p class="small">Plankton, the open-ocean food chain, and the whale sharks of Gladden Spit, Belize.</p>
-              <div class="row entry-actions">
-                ${btn('Grades 3–6', 'start-ocean', { arg: 'older', cls: 'secondary big', key: 'entry-oc-older', icon: '▶', aria: `${OCEAN_TITLE}: Grades 3–6` })}
-                ${btn('Little Explorers (TK–2)', 'start-ocean', { arg: 'little', cls: 'secondary big', key: 'entry-oc-little', icon: '▶', aria: `${OCEAN_TITLE}: Little Explorers (TK–2)` })}
-              </div>
-            </article>
-
-            <article class="expedition" data-exp="exp4" aria-labelledby="exp4-title">
-              <p class="eyebrow">Expedition 4 <span class="live-badge">New</span></p>
-              <h3 id="exp4-title">${esc(DEEP_TITLE)}</h3>
-              <p class="question">${esc(DEEP_QUESTION)}</p>
-              <p class="small">The sunlight, twilight and midnight zones, and the animals that make their own light.</p>
-              <div class="row entry-actions">
-                ${btn('Grades 3–6', 'start-deep', { arg: 'older', cls: 'secondary big', key: 'entry-dz-older', icon: '▶', aria: `${DEEP_TITLE}: Grades 3–6` })}
-                ${btn('Little Explorers (TK–2)', 'start-deep', { arg: 'little', cls: 'secondary big', key: 'entry-dz-little', icon: '▶', aria: `${DEEP_TITLE}: Little Explorers (TK–2)` })}
-              </div>
-            </article>
-          </section>
-
-          ${soon}
-
-          <p class="small muted">Sound starts only after you choose. Captions are on. About 10 minutes each, teacher-led.</p>
-          <p class="small muted">${esc(COMPOSITE_NOTICE)}${draft ? ' Draft content — scientific review pending.' : ''}</p>
-        </div>
-      </div>`,
-    );
+    show(this.introHtml(resumeLabel, draft));
   }
 
   /**
-   * The landing page, after Orbit Atlas: a wordmark, a two-line headline, one
-   * line of what's inside, the ways in, and the four expeditions as coloured
-   * dots. Side by side on wide screens (words left, reef right); stacked on
-   * tall ones (reef above, words below).
+   * The intro: the live reef above, the four dives below. Each dive is a picture
+   * card, shallow to deep, that starts in one tap at either level.
    */
-  private heroHtml(resumeLabel: string, draft: boolean) {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const side = w / h >= 1.2 && (w >= 640 || h < 480);
-    const kinds = [
-      ['Living reef', '#fb923c'],
-      ['Changing reef', '#fbbf24'],
-      ['Open ocean', '#22d3ee'],
-      ['The deep', '#a78bfa'],
+  private introHtml(resumeLabel: string, draft: boolean) {
+    const dives = [
+      { n: 1, title: 'The Living Reef', aria: 'The Living Reef', question: GUIDING_QUESTION, depth: 'Belize reef', thumb: 'reef' as const, older: ['start', 'lesson'], little: ['find', ''] },
+      { n: 2, title: CHANGING_TITLE, aria: CHANGING_TITLE, question: CHANGING_QUESTION, depth: 'Belize reef', thumb: 'changing' as const, older: ['start-changing', 'older'], little: ['start-changing', 'little'] },
+      { n: 3, title: OCEAN_TITLE, aria: OCEAN_TITLE, question: OCEAN_QUESTION, depth: 'Open ocean', thumb: 'ocean' as const, older: ['start-ocean', 'older'], little: ['start-ocean', 'little'] },
+      { n: 4, title: DEEP_TITLE, aria: DEEP_TITLE, question: DEEP_QUESTION, depth: 'Down to 4,000 m', thumb: 'deep' as const, older: ['start-deep', 'older'], little: ['start-deep', 'little'], isNew: true },
     ];
-    const arrow = `<svg viewBox="0 0 16 16" class="hero-arrow" aria-hidden="true"><path d="M3 8h9.5M8.5 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-    const mark = `<svg viewBox="0 0 24 24" class="hero-icon" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="url(#hero-orb)"/><path d="M5 14c2.3-2.6 4.7-2.6 7 0s4.7 2.6 7 0" fill="none" stroke="#e6fbff" stroke-width="1.8" stroke-linecap="round"/><defs><linearGradient id="hero-orb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#67e8f9"/><stop offset="1" stop-color="#0e7490"/></linearGradient></defs></svg>`;
-    return `<div class="hero${this.heroIn ? ' is-in' : ''}" data-layout="${side ? 'side' : 'stack'}">
-        <div class="hero-scrim" aria-hidden="true"></div>
-        <div class="hero-col">
-          <p class="hero-mark rise">${mark}<span class="hero-word">${esc(PRODUCT_NAME)}</span><span class="hero-sep" aria-hidden="true"></span><span class="hero-by">by Devinci Global</span></p>
-          <h1 id="entry-title" class="hero-title rise" tabindex="-1" data-key="entry-title">
-            <span class="hero-l1">Dive into a living reef</span>
-            <span class="hero-l2">and follow life into the deep.</span>
-          </h1>
-          <p class="hero-sub rise">Teacher-led field trips through Belize’s reef, the open ocean and the midnight zone. Real science on a living 3D reef, about 10 minutes each.</p>
-          ${this.resumable ? `<div class="hero-resume rise">${btn(resumeLabel, 'resume', { cls: 'hero-btn hero-glass', key: 'entry-resume', icon: '↩' })}</div>` : ''}
-          <div class="hero-ctas rise">
-            <button type="button" class="btn hero-btn hero-primary" data-action="home-view" data-arg="choose" data-key="hero-choose"><span>Choose an expedition</span>${arrow}</button>
-            ${btn('Explore the reef', 'start', { arg: 'explore', cls: 'hero-btn hero-glass', key: 'hero-explore' })}
-            ${btn('Can you find…?', 'find', { cls: 'hero-btn hero-ghost', key: 'hero-find', icon: '🔍' })}
+    const level = ([action, arg]: string[], label: string, cls: string, aria: string, key: string) =>
+      `<button type="button" class="btn ${cls}" data-action="${action}"${arg ? ` data-arg="${arg}"` : ''} data-key="${key}" aria-label="${esc(aria)}">${esc(label)}</button>`;
+    const cards = dives
+      .map(
+        (d, i) => `<li class="dive" data-dive="${d.n}" style="--i:${i}">
+          <div class="dive-pic">
+            ${diveThumbnail(d.thumb)}
+            <span class="dive-num" aria-hidden="true">0${d.n}</span>
+            <span class="dive-depth">${esc(d.depth)}</span>
+            ${d.isNew ? '<span class="dive-new">New</span>' : ''}
           </div>
-          <ul class="hero-legend rise" aria-label="Four expeditions">
-            ${kinds.map(([label, color]) => `<li><span class="hero-dot" style="background:${color};box-shadow:0 0 8px ${color}" aria-hidden="true"></span>${label}</li>`).join('')}
-          </ul>
+          <div class="dive-text">
+            <h3 id="dive-${d.n}-title"><span class="sr-only">Expedition ${d.n}: </span>${esc(d.title)}</h3>
+            <p class="dive-q">${esc(d.question)}</p>
+            <div class="dive-go" role="group" aria-labelledby="dive-${d.n}-title">
+              ${level(d.older, 'Grades 3–6', 'primary dive-btn', `${d.aria}: Grades 3–6`, `dive-${d.n}-older`)}
+              ${level(d.little, 'TK–2', 'secondary dive-btn', `${d.aria}: Little Explorers (TK–2)`, `dive-${d.n}-little`)}
+            </div>
+          </div>
+        </li>`,
+      )
+      .join('');
+    const soon = upcomingPhases.map((p) => `<li class="dive is-soon"><p class="dive-soon"><strong>${esc(p.place)}</strong> · Coming soon</p></li>`).join('');
+    return `<div class="intro${this.heroIn ? ' is-in' : ''}">
+        <div class="intro-top">
+          <p class="intro-eyebrow">Belize · The open ocean · TK–6</p>
+          <h1 id="entry-title" class="intro-title" tabindex="-1" data-key="entry-title">${esc(PRODUCT_NAME)}</h1>
+          <p class="intro-lead">Take your class on a dive. Each expedition is teacher-led and takes about 10 minutes.</p>
         </div>
-        <p class="hero-hint" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V11m0-.5a1.5 1.5 0 0 1 3 0v3.5a6 6 0 0 1-6 6h-1a5 5 0 0 1-4.2-2.3L4.5 14a1.5 1.5 0 0 1 2.4-1.8L9 14.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Tap an animal to meet it</p>
-        <p class="hero-foot">${esc(COMPOSITE_NOTICE)}${draft ? ' Draft content: scientific review pending.' : ''} Sound starts only after you choose.</p>
+        <section class="intro-sheet" aria-labelledby="dives-title">
+          ${this.resumable ? `<div class="intro-resume"><span class="intro-resume-label">Welcome back</span>${btn(resumeLabel, 'resume', { cls: 'primary', key: 'entry-resume', icon: '↩' })}</div>` : ''}
+          <div class="intro-head">
+            <h2 id="dives-title">Choose a dive</h2>
+            <div class="intro-links">
+              ${btn('Explore the reef', 'start', { arg: 'explore', cls: 'ghost intro-link', key: 'intro-explore' })}
+              ${btn('Teacher guide', 'guide', { cls: 'ghost intro-link', key: 'intro-guide' })}
+              ${btn('See the whole reef', 'home-view', { arg: 'reef', cls: 'ghost intro-link', key: 'home-hide', aria: 'Hide the dives and show the whole reef' })}
+            </div>
+          </div>
+          <div class="depth-bar" aria-hidden="true"><span>Surface</span><span>Deep sea</span></div>
+          <ol class="dives">${cards}${soon}</ol>
+          <p class="intro-foot">${esc(COMPOSITE_NOTICE)}${draft ? ' Draft content — scientific review pending.' : ''} Sound starts only after you choose.</p>
+        </section>
       </div>`;
   }
 
-  /** Moving between the landing, the chooser and the whole reef; the reef reframes to use the space. */
-  private setHomeView(view: 'hero' | 'choose' | 'reef') {
+  /** Showing or hiding the dives; the reef reframes to use the space. */
+  private setHomeView(view: 'intro' | 'reef') {
     this.homeView = view;
     this.renderTop();
     this.renderEntry();
-    this.focusKey(view === 'choose' ? 'entry-title' : view === 'hero' ? 'hero-choose' : 'home-toggle');
+    this.focusKey(view === 'intro' ? 'home-hide' : 'home-toggle');
   }
 
   /** Tells the scene how much of the screen the lesson panel covers. */
@@ -977,17 +887,12 @@ export class App {
     const dock = $('dock');
     let right = 0;
     let bottom = 0;
-    let left = 0;
-    // On the home screen the lesson panel plays the dock's part, so the reef frames beside it.
-    const home = $('entry').hidden ? null : $('entry').querySelector<HTMLElement>('.home-panel');
-    const panel = !dock.hidden ? dock : home;
-    // On the landing page the words take one side (or the bottom), and the reef frames in the rest.
-    const hero = dock.hidden && !$('entry').hidden ? $('entry').querySelector<HTMLElement>('.hero') : null;
-    const col = hero?.querySelector<HTMLElement>('.hero-col');
-    if (hero && col) {
-      const r = col.getBoundingClientRect();
-      if (hero.dataset.layout === 'side') left = Math.min(r.right, window.innerWidth * 0.55);
-      else bottom = Math.max(0, window.innerHeight - r.top);
+    const left = 0;
+    const panel = !dock.hidden ? dock : null;
+    // On the intro the dives take the bottom of the screen, and the reef frames above them.
+    const sheet = dock.hidden && !$('entry').hidden ? $('entry').querySelector<HTMLElement>('.intro-sheet') : null;
+    if (sheet) {
+      bottom = Math.max(0, window.innerHeight - sheet.getBoundingClientRect().top);
     } else if (panel) {
       const r = panel.getBoundingClientRect();
       const side = r.width < window.innerWidth * 0.7;
@@ -1337,10 +1242,10 @@ export class App {
         return this.afterChange(prev, { type: 'goto', step: this.state.step });
       }
       case 'home-view':
-        return this.setHomeView(a as 'hero' | 'choose' | 'reef');
+        return this.setHomeView(a as 'intro' | 'reef');
       case 'home':
         this.stopNarration();
-        this.homeView = this.bridge ? 'choose' : 'hero';
+        this.homeView = 'intro';
         this.resumable = this.state;
         return this.dispatch({ type: 'exit' });
       case 'stop':

@@ -10,16 +10,10 @@ async function press(page: Page, name: string | RegExp) {
 
 const dock = (page: Page) => page.locator('#dock');
 
-/** From the landing page to the expedition chooser, by keyboard. */
-async function openChooser(page: Page) {
-  await press(page, 'Choose an expedition');
-  await expect(page.getByRole('heading', { name: 'Choose an expedition' })).toBeVisible();
-}
 
 test('a teacher can run the whole guided lesson with only the keyboard (illustrations)', async ({ page }) => {
   await page.goto('/?presentation=static');
-  await openChooser(page);
-  await press(page, 'Start lesson');
+  await press(page, 'The Living Reef: Grades 3–6');
   await expect(page.getByRole('heading', { level: 2 })).toContainText('What makes this reef a home?');
 
   // Briefing: optional class idea, never names.
@@ -98,8 +92,7 @@ test('a teacher can run the whole guided lesson with only the keyboard (illustra
 
 test('skipping ahead leaves activities marked as skipped, not completed', async ({ page }) => {
   await page.goto('/?presentation=static');
-  await openChooser(page);
-  await press(page, 'Start lesson');
+  await press(page, 'The Living Reef: Grades 3–6');
   await press(page, '6. Recap');
   await expect(dock(page).locator('.recap-completed .count')).toHaveText('0');
   await expect(dock(page).locator('.recap-skipped .count')).toHaveText('8');
@@ -109,8 +102,7 @@ test('3D reef loads, organisms open from the list, and Return to lesson restores
   await page.goto('/');
   await expect(page.locator('#stage canvas')).toBeVisible();
   await expect(page.locator('#loading')).toBeHidden({ timeout: 30_000 });
-  await openChooser(page);
-  await press(page, 'Start lesson');
+  await press(page, 'The Living Reef: Grades 3–6');
   await press(page, '2. Explore');
   await press(page, 'Stoplight parrotfish');
   await expect(page.locator('#card h2')).toHaveText('Stoplight parrotfish');
@@ -135,8 +127,7 @@ test('falls back to illustrations when WebGL is unavailable', async ({ page }) =
   await page.goto('/');
   await expect(page.locator('#notice')).toContainText('Showing illustrations');
   await expect(page.locator('.static-scene svg')).toBeVisible();
-  await openChooser(page);
-  await press(page, 'Start lesson');
+  await press(page, 'The Living Reef: Grades 3–6');
   await press(page, '2. Explore');
   await page.locator('.static-scene').getByRole('button', { name: 'Elkhorn coral' }).click();
   await expect(page.locator('#card h2')).toHaveText('Elkhorn coral');
@@ -144,8 +135,7 @@ test('falls back to illustrations when WebGL is unavailable', async ({ page }) =
 
 test('a refresh offers to resume; Clear session removes saved progress', async ({ page }) => {
   await page.goto('/?presentation=static');
-  await openChooser(page);
-  await press(page, 'Start lesson');
+  await press(page, 'The Living Reef: Grades 3–6');
   await press(page, '3. Connect');
   await page.reload();
   await expect(page.getByRole('button', { name: /Resume lesson \(step 3: Connect\)/ })).toBeVisible();
@@ -174,8 +164,7 @@ test('the teacher guide is complete and opens from a link', async ({ page }) => 
 
 test('missing optional video never blocks the lesson', async ({ page }) => {
   await page.goto('/?presentation=static');
-  await openChooser(page);
-  await press(page, 'Start lesson');
+  await press(page, 'The Living Reef: Grades 3–6');
   await expect(page.getByRole('button', { name: /Message from Devin/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Next: Explore' })).toBeEnabled();
 });
@@ -192,8 +181,7 @@ test('settings change text size and persist across reloads', async ({ page }) =>
 
 test('Explore mode has no task gates and starts a guided lesson from a known state', async ({ page }) => {
   await page.goto('/?presentation=static');
-  await openChooser(page);
-  await press(page, 'Explore');
+  await press(page, 'Explore the reef');
   await expect(page.locator('.step-indicator')).toHaveText('Explore mode');
   await press(page, '3. Sandy seabed');
   await dock(page).getByRole('button', { name: /^Queen conch/ }).click();
@@ -235,15 +223,14 @@ test('older classroom-board browsers run the legacy build', async ({ page }) => 
   await legacy;
   await expect(page.locator('html')).toHaveAttribute('data-booted', '1');
   await expect(page.locator('#boot-error')).toBeHidden();
-  await openChooser(page);
-  await press(page, 'Start lesson');
+  await press(page, 'The Living Reef: Grades 3–6');
   await expect(page.locator('#dock')).toHaveCount(1);
   await expect(page.locator('.step-indicator')).toContainText('Step 1 of 6');
 });
 
 test('"Can you find…?" gives every tap a response and moves through the animals', async ({ page }) => {
   await page.goto('/?presentation=static');
-  await press(page, 'Can you find…?');
+  await press(page, 'The Living Reef: Little Explorers (TK–2)');
   await expect(page.locator('.step-indicator')).toHaveText('Can you find…?');
   const order: string[] = await page.evaluate(() => JSON.parse(localStorage.getItem('ocean-explorer:session:v1')!).find.order);
   expect(order.length).toBeGreaterThanOrEqual(20);
@@ -279,8 +266,7 @@ test('"Can you find…?" gives every tap a response and moves through the animal
 
 test('bonus animals in Explore open a short card with a read-aloud fact', async ({ page }) => {
   await page.goto('/?presentation=static');
-  await openChooser(page);
-  await press(page, 'Explore');
+  await press(page, 'Explore the reef');
   await expect(page.locator('.spotter-list .organism-btn')).toHaveCount(10);
   await page.locator('.spotter-list').getByRole('button', { name: 'Long-spined sea urchin' }).click();
   await expect(page.locator('#card h2')).toHaveText('Long-spined sea urchin');
@@ -292,16 +278,14 @@ test('bonus animals in Explore open a short card with a read-aloud fact', async 
 test('in 3D, a bonus animal gets its own close-up', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#loading')).toBeHidden({ timeout: 30_000 });
-  await openChooser(page);
-  await press(page, 'Explore');
+  await press(page, 'Explore the reef');
   await page.locator('.spotter-list').getByRole('button', { name: 'Nurse shark' }).click();
   await expect(page.locator('#stage canvas')).toHaveAttribute('data-view', 'closeup:nurse-shark');
 });
 
 test('Expedition 2 (Grades 3–6): map, prediction before the model, reef comparison, cleanup and recap — keyboard only', async ({ page }) => {
   await page.goto('/?presentation=static');
-  await openChooser(page);
-  await press(page, 'Grades 3–6');
+  await press(page, 'The Changing Reef: Grades 3–6');
   await expect(page.locator('.step-indicator')).toHaveText('Expedition 2 · Step 1 of 6: Briefing');
   await expect(page.locator('.map-view')).toBeHidden();
   await page.keyboard.press('n');
@@ -346,8 +330,7 @@ test('Expedition 2 (Grades 3–6): map, prediction before the model, reef compar
 
 test('Expedition 2 (Little Explorers): clean up every stop, see the seaweed, pick helpers', async ({ page }) => {
   await page.goto('/?presentation=static');
-  await openChooser(page);
-  await press(page, 'Little Explorers (TK–2)');
+  await press(page, 'The Changing Reef: Little Explorers (TK–2)');
   await expect(page.locator('.step-indicator')).toHaveText('Little Explorers · Step 1 of 5: Story');
   await page.keyboard.press('n');
   for (const [stop, count] of [['1. Reef', 5], ['2. Seagrass meadow', 4], ['3. Sandy seabed', 3]] as const) {
@@ -378,8 +361,7 @@ test('Expedition 2 (Little Explorers): clean up every stop, see the seaweed, pic
 test('in 3D, the sargassum mats and trash appear only in Expedition 2', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#loading')).toBeHidden({ timeout: 30_000 });
-  await openChooser(page);
-  await press(page, 'Grades 3–6');
+  await press(page, 'The Changing Reef: Grades 3–6');
   await dock(page).getByRole('button', { name: '4. Our reef' }).click();
   await press(page, 'Too much sargassum');
   await dock(page).locator('summary', { hasText: 'Choose from a list' }).click();
@@ -388,28 +370,24 @@ test('in 3D, the sargassum mats and trash appear only in Expedition 2', async ({
   await expect(page.locator('#caption')).toContainText('Old fishing net');
 });
 
-test('home: a landing page over the reef, the expedition chooser, the whole reef, and tapping an animal dives into Explore', async ({ page }) => {
+test('home: the intro shows the reef and all four dives, each one tap from starting, and the reef can take the whole screen', async ({ page }) => {
   await page.goto('/?presentation=static');
-  // The landing page: our header steps aside; the words sit beside the reef.
-  await expect(page.locator('.hero')).toBeVisible();
+  // The intro: our header steps aside for the wordmark; the dives sit below the reef.
+  await expect(page.locator('.intro')).toBeVisible();
   await expect(page.locator('.topbar')).toBeHidden();
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Dive into a living reef');
-  await expect(page.locator('.hero-legend')).toContainText('The deep');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ocean Explorer');
+  await expect(page.locator('.dive')).toHaveCount(4);
+  for (const title of ['The Living Reef', 'The Changing Reef', 'Plankton to Whale Sharks', 'Into the Deep']) {
+    await expect(page.getByRole('button', { name: `${title}: Grades 3–6` })).toBeVisible();
+    await expect(page.getByRole('button', { name: `${title}: Little Explorers (TK–2)` })).toBeVisible();
+  }
   await expect(page.locator('#stage-hud').getByRole('button', { name: 'Teacher guide' })).toBeVisible();
-  // Choose an expedition: every phase and expedition, and a way back.
-  await openChooser(page);
-  await expect(page.locator('.topbar')).toBeVisible();
-  await expect(page.locator('.home-panel')).toContainText('The Open Ocean');
-  await expect(page.getByRole('button', { name: 'Into the Deep: Grades 3–6' })).toBeVisible();
-  await press(page, 'Back to the start');
-  await expect(page.getByRole('button', { name: 'Choose an expedition' })).toBeFocused();
-  // Hide the lessons: the whole reef is free, one button brings them back.
-  await openChooser(page);
-  await press(page, 'Hide lessons and show the whole reef');
-  await expect(page.locator('.home-panel')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Show lessons' })).toBeFocused();
-  await press(page, 'Show lessons');
-  await expect(page.getByRole('heading', { name: 'Choose an expedition' })).toBeVisible();
+  // See the whole reef: the dives step aside, one button brings them back.
+  await press(page, 'Hide the dives and show the whole reef');
+  await expect(page.locator('.intro')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Show the dives' })).toBeFocused();
+  await press(page, 'Show the dives');
+  await expect(page.locator('.dive')).toHaveCount(4);
   // Tapping an animal on the home reef opens Explore with its card.
   await page.locator('.hotspot', { hasText: 'Blue tang' }).click();
   await expect(page.locator('.step-indicator')).toHaveText('Explore mode');
@@ -424,14 +402,13 @@ test('inside The Codex there is one header: ours steps aside and its tools sit o
   await expect(app.locator('.topbar')).toBeHidden();
   await expect(app.locator('#stage-hud').getByRole('button', { name: 'Settings' })).toBeVisible();
   await expect(app.locator('#stage-hud').getByRole('button', { name: 'Teacher guide' })).toBeVisible();
-  await app.getByRole('button', { name: 'Start lesson' }).click();
+  await app.getByRole('button', { name: 'The Living Reef: Grades 3–6' }).click();
   await expect(app.locator('.step-eyebrow')).toHaveText('Step 1 · Briefing');
   await expect(app.getByRole('button', { name: 'Save & exit' })).toHaveCount(0);
 });
 
 test('Expedition 3 (Grades 3–6): magnifier, food chain in order, prediction before the spawning test, recap', async ({ page }) => {
   await page.goto('/?presentation=static');
-  await openChooser(page);
   await press(page, 'Plankton to Whale Sharks: Grades 3–6');
   await expect(page.locator('.step-indicator')).toHaveText('Expedition 3 · Step 1 of 6: Briefing');
   await expect(page.locator('.instruction')).toHaveText('How does the smallest life feed the biggest fish?');
@@ -475,7 +452,6 @@ test('Expedition 3 (Grades 3–6): magnifier, food chain in order, prediction be
 
 test('Expedition 3 (Little Explorers): tiny things, feeding the whale shark, the seaweed raft hunt', async ({ page }) => {
   await page.goto('/?presentation=static');
-  await openChooser(page);
   await press(page, 'Plankton to Whale Sharks: Little Explorers (TK–2)');
   await expect(page.locator('.step-indicator')).toHaveText('Little Explorers · Step 1 of 5: Story');
   await page.keyboard.press('n');
@@ -504,7 +480,6 @@ test('Expedition 3 (Little Explorers): tiny things, feeding the whale shark, the
 test('in 3D, Expedition 3 swims out to open water and on to Gladden Spit', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#loading')).toBeHidden({ timeout: 30_000 });
-  await openChooser(page);
   await press(page, 'Plankton to Whale Sharks: Grades 3–6');
   await expect(page.locator('#stage canvas')).toHaveAttribute('data-view', 'blue');
   await dock(page).locator('.stepper').getByRole('button', { name: /4\. Spawning moon/ }).click();
@@ -517,7 +492,6 @@ test('in 3D, Expedition 3 swims out to open water and on to Gladden Spit', async
 
 test('Expedition 4 (Grades 3–6): three zones, zone clues, a prediction before lights out, recap', async ({ page }) => {
   await page.goto('/?presentation=static');
-  await openChooser(page);
   await press(page, 'Into the Deep: Grades 3–6');
   await expect(page.locator('.step-indicator')).toHaveText('Expedition 4 · Step 1 of 6: Briefing');
   await expect(page.locator('.instruction')).toHaveText('What changes as we dive deeper, and how do animals live in the dark?');
@@ -561,7 +535,6 @@ test('Expedition 4 (Grades 3–6): three zones, zone clues, a prediction before 
 
 test('Expedition 4 (Little Explorers): dive deeper zone by zone, then find the glowing animals', async ({ page }) => {
   await page.goto('/?presentation=static');
-  await openChooser(page);
   await press(page, 'Into the Deep: Little Explorers (TK–2)');
   await expect(page.locator('.step-indicator')).toHaveText('Little Explorers · Step 1 of 4: Story');
   await page.keyboard.press('n');
@@ -589,7 +562,6 @@ test('Expedition 4 (Little Explorers): dive deeper zone by zone, then find the g
 test('in 3D, Expedition 4 dives from the sunlight zone to the midnight zone', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#loading')).toBeHidden({ timeout: 30_000 });
-  await openChooser(page);
   await press(page, 'Into the Deep: Grades 3–6');
   await expect(page.locator('#stage canvas')).toHaveAttribute('data-view', 'sunlight');
   await dock(page).locator('.stepper').getByRole('button', { name: /4\. Lights out/ }).click();
