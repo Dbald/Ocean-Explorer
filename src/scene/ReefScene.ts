@@ -849,24 +849,27 @@ export class ReefScene {
    * Space covered by opaque UI panels. The projection is shifted so the framed
    * subjects sit in the middle of the visible area rather than behind a panel.
    */
-  setInsets(right: number, bottom: number) {
-    this.insets = { right: Math.max(0, right), bottom: Math.max(0, bottom) };
+  setInsets(right: number, bottom: number, left = 0) {
+    this.insets = { right: Math.max(0, right), bottom: Math.max(0, bottom), left: Math.max(0, left) };
     this.resize();
   }
 
-  private insets = { right: 0, bottom: 0 };
+  /** Screen covered by panels: the dock (right or bottom), or the landing page's words (left). */
+  private insets = { right: 0, bottom: 0, left: 0 };
 
   private resize() {
     const w = this.container.clientWidth || 1;
     const h = this.container.clientHeight || 1;
     this.renderer.setSize(w, h, false);
-    const { right, bottom } = this.insets;
-    const fullW = w + right;
+    const { right, bottom, left } = this.insets;
+    // A wider virtual frame, viewed through the real one, centres the subjects in the uncovered part:
+    // a panel on the right shifts them left; words on the left shift them right.
+    const fullW = w + right + left;
     const fullH = h + bottom;
     this.camera.aspect = fullW / fullH;
     // Keep the framed subjects in view on tall/narrow screens.
-    this.camera.fov = (w - right) / (h - bottom || 1) < 1 ? 68 : 50;
-    if (right || bottom) this.camera.setViewOffset(fullW, fullH, right, bottom, w, h);
+    this.camera.fov = (w - right - left) / (h - bottom || 1) < 1 ? 68 : 50;
+    if (right || bottom || left) this.camera.setViewOffset(fullW, fullH, right, bottom, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
   }

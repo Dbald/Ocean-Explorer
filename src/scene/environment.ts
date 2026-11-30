@@ -3,6 +3,7 @@
  * (reef → seagrass → sand) along the x axis.
  */
 import * as THREE from 'three';
+import { paint } from './skins.ts';
 import { surface, type ReefTextures } from './textures.ts';
 import { noise2, range, rng, sharedTime, smoothstep, sunlight } from './util.ts';
 
@@ -263,7 +264,16 @@ function marineSnow(count: number) {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const mat = new THREE.PointsMaterial({ color: '#e8fbff', size: 0.035, transparent: true, opacity: 0.55, depthWrite: false });
+  // A soft round speck: drawn as plain squares, a fleck drifting close to the camera showed as a big white square.
+  const speck = paint('reef-speck', 32, 32, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0.6)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  });
+  const mat = new THREE.PointsMaterial({ color: '#e8fbff', size: 0.045, map: speck, transparent: true, opacity: 0.55, depthWrite: false });
   const pts = new THREE.Points(geo, mat);
   pts.userData.maxCount = count;
   return pts;

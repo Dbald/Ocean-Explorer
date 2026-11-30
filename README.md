@@ -177,6 +177,8 @@ Content lives in `src/content/deepOcean.ts`, with every claim sourced and marked
 
 ## Look and labels
 
+**The landing page** follows Orbit Atlas: a dark loading curtain until the reef is ready, then the live reef fills the screen with the words beside it — the *Ocean Explorer* wordmark, a two-line headline, one line about what’s inside, **Choose an expedition**, **Explore the reef** and **Can you find…?**, and the four expeditions as coloured dots. A dark scrim keeps the words legible; the reef reframes into the open side. It stacks (reef above, words below) on phones and tall screens, and the words rise in only once the reef is ready (they simply appear with reduced motion). The expedition chooser is a dark glass panel over the reef in the same style. Inside The Codex, whose course page is already the landing, the chooser comes first.
+
 The interface follows The Codex's website: white panels, near-black text, teal for the reef trip, pill buttons, cards with a thin black outline, and extra-wide capital headings in Archivo (bundled from `@fontsource-variable/archivo`, SIL Open Font License, so nothing loads from the internet). It has a course header with progress, a *Live · Ocean Explorer* chip and a short prompt over the reef, and a side panel with a step tracker, a step card and a wide **Next** button. Creatures show a dot and their name only when the pointer is over them (or when selected), so the reef stays uncluttered on a classroom board. **Settings → Always show name labels** brings every name back.
 
 ## Real reference photos
