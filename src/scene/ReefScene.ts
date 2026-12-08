@@ -102,6 +102,8 @@ export class ReefScene {
   private labelsAlways = false;
   private labelKey = '';
   private labelVec = new THREE.Vector3();
+  /** The first dive's cue: a pulse on one animal, with a word or two beside it (see lesson/firstDive.ts). */
+  private beacon: { key: string; id: string; el: HTMLButtonElement; obj: THREE.Object3D; local: THREE.Vector3 } | null = null;
   private ring!: THREE.Mesh;
   private hoverId: string | null = null;
   private selectedId: string | null = null;
@@ -667,17 +669,8 @@ export class ReefScene {
     if (key === this.labelKey) return;
     this.labelKey = key;
     this.labelsAlways = always;
-    if (!this.labelLayer) {
-      const layer = document.createElement('div');
-      layer.className = 'scene-labels';
-      layer.addEventListener('click', (e) => {
-        const tag = (e.target as HTMLElement).closest<HTMLElement>('[data-label-id]');
-        if (tag?.dataset.labelId) this.opts.onSelect(tag.dataset.labelId);
-      });
-      this.container.appendChild(layer);
-      this.labelLayer = layer;
-    }
-    this.labelLayer.replaceChildren();
+    const layer = this.ensureLabelLayer();
+    for (const item of this.labelItems) item.el.remove();
     this.labelItems = [];
     for (const { id, title, done } of list ?? []) {
       const obj = id === 'elkhorn-coral' && this.focusColony ? this.focusColony.group : this.organisms.get(id);
@@ -698,10 +691,72 @@ export class ReefScene {
       el.setAttribute('aria-label', `${title}, in the reef`);
       el.tabIndex = -1;
       el.hidden = true;
-      this.labelLayer.appendChild(el);
+      layer.appendChild(el);
       this.labelItems.push({ id, el, obj, offset });
     }
     this.updateLabels();
+  }
+
+  /** One layer over the canvas for name tags and the first-dive cue; taps on either select the animal. */
+  private ensureLabelLayer(): HTMLDivElement {
+    if (this.labelLayer) return this.labelLayer;
+    const layer = document.createElement('div');
+    layer.className = 'scene-labels';
+    layer.addEventListener('click', (e) => {
+      const tag = (e.target as HTMLElement).closest<HTMLElement>('[data-label-id]');
+      if (tag?.dataset.labelId) this.opts.onSelect(tag.dataset.labelId);
+    });
+    this.container.appendChild(layer);
+    this.labelLayer = layer;
+    return layer;
+  }
+
+  /**
+   * Points at one animal so a first-time visitor knows what to touch: a pulse
+   * centred on the animal and a short pill beside it. With `instruction` the
+   * pill is an instruction ("Tap the fish"); without, it is just the animal's
+   * name. The whole cue is a tap target. null removes it.
+   */
+  setBeacon(cue: { id: string; text: string; instruction: boolean } | null) {
+    const key = cue ? `${cue.id}|${cue.text}|${cue.instruction}` : '';
+    if (key === (this.beacon?.key ?? '')) return;
+    this.beacon?.el.remove();
+    this.beacon = null;
+    const obj = cue ? this.organisms.get(cue.id) : undefined;
+    if (!cue || !obj) return;
+    // Anchor: the centre of the model, kept in its local space so it stays on the animal as it swims and turns.
+    obj.updateWorldMatrix(true, true);
+    const centre = new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
+    const local = obj.worldToLocal(centre);
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = `scene-beacon${cue.instruction ? ' is-instruction' : ''}`;
+    el.dataset.labelId = cue.id;
+    el.innerHTML = `<span class="scene-beacon-pulse" aria-hidden="true"></span><span class="scene-beacon-text"></span>`;
+    el.querySelector('.scene-beacon-text')!.textContent = cue.text;
+    el.setAttribute('aria-label', cue.instruction ? cue.text : `${cue.text}, in the reef`);
+    el.tabIndex = -1;
+    el.hidden = true;
+    this.ensureLabelLayer().appendChild(el);
+    this.beacon = { key, id: cue.id, el, obj, local };
+    this.updateBeacon();
+  }
+
+  private updateBeacon() {
+    const b = this.beacon;
+    if (!b) return;
+    const v = this.labelVec.copy(b.local);
+    b.obj.localToWorld(v);
+    v.project(this.camera);
+    // Never over a close-up: by then the visitor has found something and the card is talking.
+    const closeup = !!this.selectedId && !!this.closeupFor(this.selectedId);
+    const show = !closeup && v.z < 1 && Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.96;
+    if (b.el.hidden === show) b.el.hidden = !show;
+    if (!show) return;
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    // The pulse (3.2em wide, first in the row) is centred on the animal; the words sit to its right.
+    b.el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-1.6em, -50%)`;
   }
 
   private updateLabels() {
@@ -787,6 +842,7 @@ export class ReefScene {
     this.labelLayer?.remove();
     this.labelLayer = null;
     this.labelItems = [];
+    this.beacon = null;
     disposeSkins();
     this.resizeObserver.disconnect();
     disposeTree(this.scene);
@@ -884,6 +940,7 @@ export class ReefScene {
     this.animate(Math.min(raw, 0.5));
     this.renderer.render(this.scene, this.camera);
     this.updateLabels();
+    this.updateBeacon();
     this.frames++;
     const now = performance.now();
     if (now - this.fpsWindowStart >= 1000) {

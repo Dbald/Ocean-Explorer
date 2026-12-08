@@ -1,6 +1,7 @@
 /**
  * Local session storage. Stores only non-identifying lesson progress and
  * display preferences on this device — no names, accounts or analytics.
+ * (The opt-in `?playtest` readout keeps its timings here too, on this device only.)
  * Every access is guarded: storage can be unavailable (private windows,
  * blocked site data), and the lesson must still work without it.
  */
@@ -8,6 +9,7 @@ import { hydrate, type LessonState } from './controller.ts';
 
 const SESSION_KEY = 'ocean-explorer:session:v1';
 const PREFS_KEY = 'ocean-explorer:prefs:v1';
+const PLAYTEST_KEY = 'ocean-explorer:playtest:v1';
 
 export interface Preferences {
   textScale: number;
@@ -25,6 +27,8 @@ export interface Preferences {
   voiceVolume: number;
   ambienceVolume: number;
   showPerformance: boolean;
+  /** The first dive (Explore's playable intro) has been completed on this device. */
+  firstDiveDone: boolean;
 }
 
 export function defaultPreferences(reducedMotion: boolean): Preferences {
@@ -40,6 +44,7 @@ export function defaultPreferences(reducedMotion: boolean): Preferences {
     voiceVolume: 0.9,
     ambienceVolume: 0.35,
     showPerformance: false,
+    firstDiveDone: false,
   };
 }
 
@@ -81,11 +86,22 @@ export function savePreferences(prefs: Preferences) {
   write(PREFS_KEY, prefs);
 }
 
+/** Playtest runs of the first dive, newest first: one summary line each. */
+export function loadPlaytestRuns(): string[] {
+  const stored = read(PLAYTEST_KEY);
+  return Array.isArray(stored) ? stored.filter((r): r is string => typeof r === 'string') : [];
+}
+
+export function savePlaytestRuns(runs: string[]) {
+  write(PLAYTEST_KEY, runs.slice(0, 50));
+}
+
 /** Clear session: removes all stored progress and preferences from this device. */
 export function clearAll() {
   try {
     window.localStorage.removeItem(SESSION_KEY);
     window.localStorage.removeItem(PREFS_KEY);
+    window.localStorage.removeItem(PLAYTEST_KEY);
   } catch {
     // Nothing stored or storage unavailable.
   }

@@ -18,7 +18,8 @@ import { DEEP_QUESTION, DEEP_TITLE, deepAnimalsAt, deepStepsFor, glowFinds, isDe
 import { deepStep, renderDeepDock } from './ui/deepViews.ts';
 import type { HabitatId, StepId, VideoSegment } from './content/types.ts';
 import { currentFindTarget, initialState, reduce, type Action, type LessonState, type Mode } from './lesson/controller.ts';
-import { clearAll, loadPreferences, loadSession, savePreferences, saveSession, type Preferences } from './lesson/store.ts';
+import { clearAll, loadPlaytestRuns, loadPreferences, loadSession, savePlaytestRuns, savePreferences, saveSession, type Preferences } from './lesson/store.ts';
+import { cueFor, initialFirstDive, isRunning, playtestSummary, stepFirstDive, type FirstDiveEvent } from './lesson/firstDive.ts';
 import { MapView } from './scene/MapView.ts';
 import { ReefScene, webglAvailable, type Viewpoint } from './scene/ReefScene.ts';
 import { StaticScene, diveThumbnail } from './scene/StaticScene.ts';
@@ -66,6 +67,16 @@ export class App {
   private returnFocus: HTMLElement | null = null;
   private perfTimer = 0;
   private reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  /** Explore's playable intro: one cued animal, then a second, then the reef is theirs. */
+  private dive = initialFirstDive();
+  private diveTimers: number[] = [];
+  private diveNudge = 0;
+  /**
+   * `?playtest`: runs the first dive every time Explore opens (one iPad, many testers)
+   * and shows how long the first and second taps took. Nothing leaves the device.
+   */
+  private playtest = new URLSearchParams(location.search).has('playtest');
+  private playtestRuns: string[] = [];
   /** Set when running inside The Codex (`?embed=codex` in a frame). */
   private bridge: CodexBridge | null = null;
 
@@ -216,6 +227,85 @@ export class App {
     // Little Explorers start the "tiny things" step looking through the magnifier.
     if (ocStepChanged && oceanStep(s).kind === 'tiny' && !s.ocean.magnifier) this.dispatch({ type: 'ocMagnifier', open: true });
     if (action.type === 'selectOrganism' && action.id) this.focusKey('card-title');
+    this.followFirstDive(prev, action);
+  }
+
+  // ── First dive (Explore's playable intro) ──────────────────────────────────
+
+  /** Starts the intro when Explore opens, unless this device has already done it. */
+  private beginFirstDive() {
+    if (!this.scene3d || this.state.mode !== 'explore') return;
+    if (this.prefs.firstDiveDone && !this.playtest) return;
+    this.clearDiveTimers();
+    this.setDive({ type: 'begin' });
+    // Let the camera arrive on the reef (1.6 s) before pointing at anything.
+    this.diveLater(this.prefs.instantCamera ? 600 : 1900, () => this.setDive({ type: 'showCue1', now: performance.now() }));
+  }
+
+  private followFirstDive(prev: LessonState, action: Action) {
+    if (!isRunning(this.dive)) return;
+    const s = this.state;
+    // Leaving Explore, or swimming to another stop, ends the intro. It comes back next time Explore opens.
+    if (s.mode !== 'explore' || (action.type === 'visitStop' && prev.stop !== s.stop)) {
+      this.clearDiveTimers();
+      return this.setDive({ type: 'cancel' });
+    }
+    // The first card closed: give the reef a beat, then point at a second animal, this time with no instruction.
+    if (this.dive.phase === 'between' && prev.selectedOrganism && !s.selectedOrganism) {
+      this.diveLater(900, () => this.setDive({ type: 'showCue2', now: performance.now() }));
+    }
+  }
+
+  private setDive(e: FirstDiveEvent) {
+    const prev = this.dive;
+    this.dive = stepFirstDive(prev, e);
+    if (this.dive === prev) return;
+    if (this.dive.phase === 'done' && prev.phase !== 'done') {
+      this.prefs.firstDiveDone = true;
+      savePreferences(this.prefs);
+      this.toast('That’s how the reef works. Tap anything that catches your eye.');
+    }
+    const cue = cueFor(this.dive, this.titleOf);
+    this.scene3d?.setBeacon(cue);
+    window.clearInterval(this.diveNudge);
+    if (cue) {
+      // The animal says hello as its cue appears, and again every few seconds until someone taps.
+      if (cue.id !== cueFor(prev, this.titleOf)?.id) this.scene3d?.react(cue.id);
+      this.diveNudge = window.setInterval(() => this.scene3d?.react(cue.id), 5000);
+    }
+    if (this.playtest) this.renderPlaytest(e.type === 'begin');
+  }
+
+  private diveLater(ms: number, fn: () => void) {
+    this.diveTimers.push(window.setTimeout(fn, ms));
+  }
+
+  private clearDiveTimers() {
+    this.diveTimers.forEach((t) => window.clearTimeout(t));
+    this.diveTimers = [];
+    window.clearInterval(this.diveNudge);
+  }
+
+  /** `?playtest` readout: the current run on top, the last few underneath. */
+  private renderPlaytest(newRun: boolean) {
+    if (!this.playtestRuns.length) this.playtestRuns = loadPlaytestRuns();
+    const line = playtestSummary(this.dive);
+    if (newRun || !this.playtestRuns.length) this.playtestRuns.unshift(line);
+    else this.playtestRuns[0] = line;
+    savePlaytestRuns(this.playtestRuns);
+    let el = document.getElementById('playtest-readout');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'playtest-readout';
+      el.className = 'playtest-readout';
+      el.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(el);
+    }
+    el.replaceChildren(...this.playtestRuns.slice(0, 5).map((r, i) => {
+      const row = document.createElement('div');
+      row.textContent = `${i === 0 ? 'Now' : `Run −${i}`}: ${r}`;
+      return row;
+    }));
   }
 
   /** Expedition 2 narration: each step, each year on the map, the research reveal. */
@@ -300,6 +390,7 @@ export class App {
     if (this.state.mode === 'find') return this.findTap(id);
     // In Expedition 2 animals still say hello, without opening a card over the activity.
     if (this.state.mode === 'changing') return this.narrate(findableById.has(id) ? spotterNarrationId(id) : (organismById.get(id)?.narrationId ?? ''), true);
+    if (this.state.mode === 'explore') this.setDive({ type: 'tap', id, now: performance.now() });
     this.returnFocus = null;
     this.dispatch({ type: 'selectOrganism', id });
   }
@@ -1232,7 +1323,9 @@ export class App {
       case 'start':
         this.paused = false;
         this.resumable = null;
-        return this.dispatch({ type: 'start', mode: a as Mode });
+        this.dispatch({ type: 'start', mode: a as Mode });
+        if (a === 'explore') this.beginFirstDive();
+        return;
       case 'resume': {
         if (!this.resumable) return;
         const prev = this.state;
@@ -1441,6 +1534,7 @@ export class App {
       case 'clear-session':
         return this.confirm('Clear this session?', 'This removes saved progress and settings from this computer.', 'Clear session', () => {
           clearAll();
+          this.playtestRuns = [];
           this.prefs = loadPreferences(this.reducedMotion);
           this.resumable = null;
           this.stopNarration();
