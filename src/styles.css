@@ -166,6 +166,10 @@ kbd { font-family: inherit; background: var(--panel-3); border: 1px solid var(--
   cursor: pointer; pointer-events: auto; will-change: transform;
 }
 .scene-beacon[hidden] { display: none; }
+/* Near the lesson panel or the edge, the words sit on the ring's left instead. */
+.scene-beacon.is-flipped { flex-direction: row-reverse; }
+.scene-beacon.is-flipped .scene-beacon-text { animation-name: oe-beacon-in-left; }
+@keyframes oe-beacon-in-left { from { opacity: 0; transform: translateX(0.4em); } to { opacity: 1; transform: none; } }
 .scene-beacon-pulse {
   position: relative; flex: none; width: 3.2em; height: 3.2em; border-radius: 50%;
   border: 3px solid var(--highlight); box-shadow: 0 0 0 3px rgba(11, 44, 58, 0.35), inset 0 0 0 3px rgba(11, 44, 58, 0.2);

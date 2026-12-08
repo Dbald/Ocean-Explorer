@@ -750,13 +750,24 @@ export class ReefScene {
     v.project(this.camera);
     // Never over a close-up: by then the visitor has found something and the card is talking.
     const closeup = !!this.selectedId && !!this.closeupFor(this.selectedId);
-    const show = !closeup && v.z < 1 && Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.96;
-    if (b.el.hidden === show) b.el.hidden = !show;
-    if (!show) return;
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
-    // The pulse (3.2em wide, first in the row) is centred on the animal; the words sit to its right.
-    b.el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-1.6em, -50%)`;
+    const x = ((v.x + 1) / 2) * w;
+    const y = ((1 - v.y) / 2) * h;
+    // The canvas runs under the lesson panel: only point at an animal the visitor can actually see.
+    const right = w - this.insets.right;
+    const bottom = h - this.insets.bottom;
+    const show = !closeup && v.z < 1 && Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.96 && x < right - 8 && y < bottom - 8;
+    if (b.el.hidden === show) b.el.hidden = !show;
+    if (!show) return;
+    // The pulse is centred on the animal and the words sit to its right, unless they would run under
+    // the panel or off the edge: then they sit to its left.
+    const pulse = (b.el.firstElementChild as HTMLElement).offsetWidth;
+    const full = b.el.offsetWidth;
+    const flip = x - pulse / 2 + full > right - 12;
+    if (b.el.classList.contains('is-flipped') !== flip) b.el.classList.toggle('is-flipped', flip);
+    const left = flip ? x + pulse / 2 - full : x - pulse / 2;
+    b.el.style.transform = `translate(${left}px, ${y}px) translate(0, -50%)`;
   }
 
   private updateLabels() {

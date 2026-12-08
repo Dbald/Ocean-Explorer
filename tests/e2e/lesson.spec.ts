@@ -571,3 +571,29 @@ test('in 3D, Expedition 4 dives from the sunlight zone to the midnight zone', as
   await press(page, 'Our lights off');
   await expect(page.locator('#caption')).toContainText('anglerfish');
 });
+
+test('in 3D, Explore’s first dive points at the parrotfish, then names the barracuda, then hands over the reef', async ({ page }) => {
+  await page.goto('/?playtest');
+  await expect(page.locator('#loading')).toBeHidden({ timeout: 30_000 });
+  await press(page, 'Explore the reef');
+  // Cue 1: an instruction beside the parrotfish, clear of the lesson panel.
+  const cue = page.locator('.scene-beacon:not([hidden])');
+  await expect(cue).toHaveText('Tap the fish', { timeout: 15_000 });
+  const panel = await dock(page).boundingBox();
+  const pill = await cue.boundingBox();
+  expect(pill!.x + pill!.width).toBeLessThanOrEqual(panel!.x);
+  // The cue follows the swimming fish, so tap where it is now, as a finger would.
+  const tapCue = async () => {
+    const b = (await cue.locator('.scene-beacon-pulse').boundingBox())!;
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  };
+  await tapCue();
+  await expect(page.locator('#card h2')).toHaveText('Stoplight parrotfish');
+  // Cue 2 waits for the card to close, and gives only a name.
+  await page.keyboard.press('Escape');
+  await expect(cue).toHaveText('Great barracuda', { timeout: 15_000 });
+  await tapCue();
+  await expect(page.locator('#notice')).toContainText('Tap anything that catches your eye');
+  await expect(page.locator('.scene-beacon:not([hidden])')).toHaveCount(0);
+  await expect(page.locator('#playtest-readout')).toContainText('second tap');
+});

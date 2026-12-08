@@ -1346,6 +1346,8 @@ export class App {
       case 'select':
         this.returnFocus = el;
         this.scene3d?.react(a);
+        // Choosing an animal from the panel's list is a tap too (a teacher at a TV may only use the list).
+        if (this.state.mode === 'explore') this.setDive({ type: 'tap', id: a, now: performance.now() });
         return this.dispatch({ type: 'selectOrganism', id: a });
       case 'find':
         return this.startFind();
