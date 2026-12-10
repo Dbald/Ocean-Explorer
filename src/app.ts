@@ -43,8 +43,11 @@ export class App {
   /** A saved session from a previous visit, offered as "Resume" on the entry screen. */
   private resumable: LessonState | null = null;
   /** Whether the home panel is showing; hidden, the reef fills the screen. */
-  /** The entry point: the intro (the reef and the four dives), or the whole reef with one button back. */
-  private homeView: 'intro' | 'reef' = 'intro';
+  /**
+   * The entry point: the landing page ('hero'), then the four dives ('intro'), or the whole reef with
+   * one button back ('reef'). Inside The Codex its course page is the landing, so the dives come first.
+   */
+  private homeView: 'hero' | 'intro' | 'reef' = 'hero';
   /** The intro's sheet rises in once the reef is ready behind it. */
   private heroIn = false;
   private lastEntryHtml = '';
@@ -85,6 +88,7 @@ export class App {
     const params = new URLSearchParams(location.search);
     if (isEmbedded()) {
       document.documentElement.dataset.embed = 'codex';
+      this.homeView = 'intro';
       this.bridge = new CodexBridge({
         onCommand: (cmd) => this.onCodexCommand(cmd),
         extraOrigins: import.meta.env.VITE_CODEX_ORIGINS ?? '',
@@ -119,7 +123,11 @@ export class App {
     const insets = new ResizeObserver(() => this.updateInsets());
     insets.observe($('dock'));
     insets.observe($('entry'));
-    window.addEventListener('resize', () => this.updateInsets());
+    window.addEventListener('resize', () => {
+      // The landing switches between side by side and stacked as the window's shape changes.
+      if (this.state.mode === null && this.homeView === 'hero') this.renderEntry();
+      this.updateInsets();
+    });
     this.renderAll();
     this.startPresentation();
     void this.detectVideos();
@@ -863,13 +871,13 @@ export class App {
   }
 
   private isLanding() {
-    return this.state.mode === null && this.homeView === 'intro';
+    return this.state.mode === null && this.homeView !== 'reef';
   }
 
   private renderEntry() {
     const entry = $('entry');
     entry.hidden = this.state.mode !== null;
-    document.documentElement.dataset.landing = this.isLanding() ? 'intro' : '';
+    document.documentElement.dataset.landing = this.isLanding() ? this.homeView : '';
     if (entry.hidden) {
       // Out of the intro, its pictures leave the page too (they share ids with the scene's illustrations).
       if (this.lastEntryHtml) entry.innerHTML = '';
@@ -905,8 +913,52 @@ export class App {
           ${btn('Choose a dive', 'home-view', { arg: 'intro', cls: 'primary big', key: 'home-toggle', icon: '▴', aria: 'Show the dives' })}
         </div>`);
     }
+    // The landing page first; "Choose an expedition" opens the dives.
+    if (this.homeView === 'hero') return show(this.heroHtml(resumeLabel, draft));
     show(this.introHtml(resumeLabel, draft));
   }
+
+  /**
+   * The landing page: a wordmark, a two-line headline, one line of what's
+   * inside, the ways in, and the four expeditions as coloured dots. Side by side on wide screens (words left, reef right); stacked on
+   * tall ones (reef above, words below).
+   */
+  private heroHtml(resumeLabel: string, draft: boolean) {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const side = w / h >= 1.2 && (w >= 640 || h < 480);
+    const kinds = [
+      ['Living reef', '#fb923c'],
+      ['Changing reef', '#fbbf24'],
+      ['Open ocean', '#22d3ee'],
+      ['The deep', '#a78bfa'],
+    ];
+    const arrow = `<svg viewBox="0 0 16 16" class="hero-arrow" aria-hidden="true"><path d="M3 8h9.5M8.5 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const mark = `<svg viewBox="0 0 24 24" class="hero-icon" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="url(#hero-orb)"/><path d="M5 14c2.3-2.6 4.7-2.6 7 0s4.7 2.6 7 0" fill="none" stroke="#e6fbff" stroke-width="1.8" stroke-linecap="round"/><defs><linearGradient id="hero-orb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#67e8f9"/><stop offset="1" stop-color="#0e7490"/></linearGradient></defs></svg>`;
+    return `<div class="hero${this.heroIn ? ' is-in' : ''}" data-layout="${side ? 'side' : 'stack'}">
+        <div class="hero-scrim" aria-hidden="true"></div>
+        <div class="hero-col">
+          <p class="hero-mark rise">${mark}<span class="hero-word">${esc(PRODUCT_NAME)}</span><span class="hero-sep" aria-hidden="true"></span><span class="hero-by">by Devinci Global</span></p>
+          <h1 id="entry-title" class="hero-title rise" tabindex="-1" data-key="entry-title">
+            <span class="hero-l1">Dive into a living reef</span>
+            <span class="hero-l2">and follow life into the deep.</span>
+          </h1>
+          <p class="hero-sub rise">Teacher-led field trips through Belize’s reef, the open ocean and the midnight zone. Real science on a living 3D reef, about 10 minutes each.</p>
+          ${this.resumable ? `<div class="hero-resume rise">${btn(resumeLabel, 'resume', { cls: 'hero-btn hero-glass', key: 'entry-resume', icon: '↩' })}</div>` : ''}
+          <div class="hero-ctas rise">
+            <button type="button" class="btn hero-btn hero-primary" data-action="home-view" data-arg="intro" data-key="hero-choose"><span>Choose an expedition</span>${arrow}</button>
+            ${btn('Explore the reef', 'start', { arg: 'explore', cls: 'hero-btn hero-glass', key: 'hero-explore' })}
+            ${btn('Can you find…?', 'find', { cls: 'hero-btn hero-ghost', key: 'hero-find', icon: '🔍' })}
+          </div>
+          <ul class="hero-legend rise" aria-label="Four expeditions">
+            ${kinds.map(([label, color]) => `<li><span class="hero-dot" style="background:${color};box-shadow:0 0 8px ${color}" aria-hidden="true"></span>${label}</li>`).join('')}
+          </ul>
+        </div>
+        <p class="hero-hint" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V11m0-.5a1.5 1.5 0 0 1 3 0v3.5a6 6 0 0 1-6 6h-1a5 5 0 0 1-4.2-2.3L4.5 14a1.5 1.5 0 0 1 2.4-1.8L9 14.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Tap an animal to meet it</p>
+        <p class="hero-foot">${esc(COMPOSITE_NOTICE)}${draft ? ' Draft content: scientific review pending.' : ''} Sound starts only after you choose.</p>
+      </div>`;
+  }
+
 
   /**
    * The intro: the live reef above, the four dives below. Each dive is a picture
@@ -953,6 +1005,7 @@ export class App {
           <div class="intro-head">
             <h2 id="dives-title">Choose a dive</h2>
             <div class="intro-links">
+              ${this.bridge ? '' : btn('Back', 'home-view', { arg: 'hero', cls: 'ghost intro-link', key: 'intro-back', icon: '←', aria: 'Back to the start' })}
               ${btn('Explore the reef', 'start', { arg: 'explore', cls: 'ghost intro-link', key: 'intro-explore' })}
               ${btn('Teacher guide', 'guide', { cls: 'ghost intro-link', key: 'intro-guide' })}
               ${btn('See the whole reef', 'home-view', { arg: 'reef', cls: 'ghost intro-link', key: 'home-hide', aria: 'Hide the dives and show the whole reef' })}
@@ -966,11 +1019,11 @@ export class App {
   }
 
   /** Showing or hiding the dives; the reef reframes to use the space. */
-  private setHomeView(view: 'intro' | 'reef') {
+  private setHomeView(view: 'hero' | 'intro' | 'reef') {
     this.homeView = view;
     this.renderTop();
     this.renderEntry();
-    this.focusKey(view === 'intro' ? 'home-hide' : 'home-toggle');
+    this.focusKey(view === 'hero' ? 'hero-choose' : view === 'intro' ? 'entry-title' : 'home-toggle');
   }
 
   /** Tells the scene how much of the screen the lesson panel covers. */
@@ -978,11 +1031,19 @@ export class App {
     const dock = $('dock');
     let right = 0;
     let bottom = 0;
-    const left = 0;
+    let left = 0;
     const panel = !dock.hidden ? dock : null;
-    // On the intro the dives take the bottom of the screen, and the reef frames above them.
-    const sheet = dock.hidden && !$('entry').hidden ? $('entry').querySelector<HTMLElement>('.intro-sheet') : null;
-    if (sheet) {
+    const home = dock.hidden && !$('entry').hidden ? $('entry') : null;
+    // On the landing the words take one side (or the bottom, when stacked), and the reef frames in the rest.
+    const hero = home?.querySelector<HTMLElement>('.hero');
+    const col = hero?.querySelector<HTMLElement>('.hero-col');
+    // On the dives the sheet takes the bottom of the screen, and the reef frames above it.
+    const sheet = home?.querySelector<HTMLElement>('.intro-sheet');
+    if (hero && col) {
+      const r = col.getBoundingClientRect();
+      if (hero.dataset.layout === 'side') left = Math.min(r.right, window.innerWidth * 0.55);
+      else bottom = Math.max(0, window.innerHeight - r.top);
+    } else if (sheet) {
       bottom = Math.max(0, window.innerHeight - sheet.getBoundingClientRect().top);
     } else if (panel) {
       const r = panel.getBoundingClientRect();
@@ -1335,10 +1396,10 @@ export class App {
         return this.afterChange(prev, { type: 'goto', step: this.state.step });
       }
       case 'home-view':
-        return this.setHomeView(a as 'intro' | 'reef');
+        return this.setHomeView(a as 'hero' | 'intro' | 'reef');
       case 'home':
         this.stopNarration();
-        this.homeView = 'intro';
+        this.homeView = this.bridge ? 'intro' : 'hero';
         this.resumable = this.state;
         return this.dispatch({ type: 'exit' });
       case 'stop':
