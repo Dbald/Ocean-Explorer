@@ -5,8 +5,8 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { outlineFin, profiledBody, type Profile } from './fishkit.ts';
-import { blotches, countershade, eyeTexture, finTexture, grain, paint, scales } from './skins.ts';
+import { contourFin, outlineFin, profiledBody, type Profile } from './fishkit.ts';
+import { blotches, countershade, eyeTexture, finTexture, grain, normalMap, paint, rimSheen, scales } from './skins.ts';
 import { range, rng, type Rand } from './util.ts';
 
 export const std = (color: THREE.ColorRepresentation, extra: THREE.MeshStandardMaterialParameters = {}) =>
@@ -110,38 +110,160 @@ export interface FishRig {
 
 // ── Skins ────────────────────────────────────────────────────────────────────
 
+/**
+ * Stoplight parrotfish, terminal phase (the colourful adult male), from field-guide
+ * descriptions: a robust oval body with a bluntly rounded face, beak-like fused teeth,
+ * big scales in clear rows, vivid green with three diagonal orange bands on the upper
+ * head, a yellow spot near the gill cover and another at the base of the tail, and a
+ * crescent tail with an orange crescent inside it. Side profile in units of length
+ * (tail base t = 0, snout t = 1).
+ */
+const PARROT: Profile = {
+  // A steep, rounded forehead down to a blunt snout; the snout closes, so there is no hole at the tip.
+  top: [[0, 0.05], [0.06, 0.056], [0.2, 0.1], [0.42, 0.152], [0.62, 0.166], [0.78, 0.156], [0.88, 0.138], [0.94, 0.112], [0.975, 0.08], [0.992, 0.05], [0.998, 0.025], [1, 0]],
+  bottom: [[0, -0.05], [0.06, -0.054], [0.2, -0.088], [0.42, -0.135], [0.62, -0.148], [0.78, -0.134], [0.88, -0.11], [0.94, -0.085], [0.975, -0.06], [0.992, -0.038], [0.998, -0.02], [1, 0]],
+  width: [[0, 0.02], [0.1, 0.03], [0.4, 0.068], [0.65, 0.076], [0.85, 0.066], [0.94, 0.052], [0.975, 0.04], [0.992, 0.028], [0.998, 0.015], [1, 0]],
+};
+
+/**
+ * The big scales, as one lattice shared by the colour skin and the normal map so the
+ * painted edges and the lit edges line up. Columns run from the tail to behind the gill
+ * cover (the head has no big scales); rows run from the back (canvas top) to the belly.
+ * Drawn tail-first, so each scale's exposed edge is the crescent facing the tail.
+ */
+function parrotScales(w: number, h: number, each: (x: number, y: number, r: number, col: number, row: number) => void) {
+  const cols = 21;
+  const rows = 14;
+  const x0 = 0.05 * w;
+  const x1 = 0.8 * w;
+  const dx = (x1 - x0) / cols;
+  const dy = h / rows;
+  for (let c = 0; c <= cols; c++)
+    for (let r = -1; r <= rows; r++) {
+      const x = x0 + c * dx;
+      const y = (r + (c % 2 ? 0.5 : 0)) * dy;
+      each(x, y, dx * 0.78, c, r);
+    }
+}
+
 const parrotSkin = () =>
-  paint('parrotfish', 512, 256, (ctx, w, h) => {
+  paint('parrotfish-tp', 1024, 512, (ctx, w, h) => {
+    // Deep green on the back, vivid emerald on the flanks, paler green-yellow on the belly.
     countershade(ctx, w, h, [
-      [0, '#0f6a45'],
-      [0.45, '#1c9b66'],
-      [0.8, '#4cc59a'],
-      [1, '#9fe0c6'],
+      [0, '#0b6a4c'],
+      [0.35, '#16a06c'],
+      [0.62, '#2fc283'],
+      [0.82, '#7ed79a'],
+      [1, '#b8eab0'],
     ]);
-    scales(ctx, w, h, 16, '#0a4a2e', 0.55, 0.06, 0.8);
-    blotches(ctx, w, h, 3, 20, 8, 20, '#7fe3b5', 0.18, [0.1, 0.1, 0.8, 0.6]);
-    // Salmon-pink bands across the head.
-    ctx.strokeStyle = '#ef8f7c';
+    // The big scales: a lighter centre and a darker crescent edge.
+    parrotScales(w, h, (x, y, r) => {
+      const g = ctx.createRadialGradient(x + r * 0.25, y, r * 0.1, x, y, r);
+      g.addColorStop(0, 'rgba(170, 255, 205, 0.28)');
+      g.addColorStop(0.7, 'rgba(60, 200, 140, 0.0)');
+      g.addColorStop(1, 'rgba(4, 60, 40, 0.0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(5, 70, 46, 0.55)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.98, Math.PI * 0.55, Math.PI * 1.45);
+      ctx.stroke();
+    });
+    // The head: smooth skin, fading in over the last scales.
+    const head = ctx.createLinearGradient(0.72 * w, 0, 0.86 * w, 0);
+    head.addColorStop(0, 'rgba(26, 160, 108, 0)');
+    head.addColorStop(1, 'rgba(26, 160, 108, 0.85)');
+    ctx.fillStyle = head;
+    ctx.fillRect(0.72 * w, 0, 0.28 * w, h * 0.62);
+    const headLow = ctx.createLinearGradient(0.72 * w, 0, 0.86 * w, 0);
+    headLow.addColorStop(0, 'rgba(120, 214, 150, 0)');
+    headLow.addColorStop(1, 'rgba(120, 214, 150, 0.8)');
+    ctx.fillStyle = headLow;
+    ctx.fillRect(0.72 * w, h * 0.62, 0.28 * w, h * 0.38);
+    // Three diagonal orange bands across the upper half of the head, running back from the snout.
+    ctx.strokeStyle = '#f2874a';
     ctx.lineCap = 'round';
-    ctx.lineWidth = h * 0.07;
+    ctx.lineWidth = h * 0.038;
     for (const [x0, y0, x1, y1] of [
-      [0.84, 0.62, 0.99, 0.48],
-      [0.86, 0.85, 0.99, 0.72],
-    ])
-      ctx.beginPath(), ctx.moveTo(x0 * w, y0 * h), ctx.lineTo(x1 * w, y1 * h), ctx.stroke();
-    // The bright yellow "stoplight" spot on the upper gill cover.
-    ctx.fillStyle = '#ffd23a';
+      [0.995, 0.36, 0.875, 0.1],
+      [0.995, 0.46, 0.86, 0.24],
+      [0.99, 0.56, 0.855, 0.4],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(x0 * w, y0 * h);
+      ctx.quadraticCurveTo(((x0 + x1) / 2) * w, ((y0 + y1) / 2 + 0.02) * h, x1 * w, y1 * h);
+      ctx.stroke();
+    }
+    // The "stoplight": a bright yellow spot on the upper gill cover, near the pectoral fin.
+    const spot = (x: number, y: number, rx: number, ry: number) => {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, rx);
+      g.addColorStop(0, '#ffe14a');
+      g.addColorStop(0.75, '#ffd02a');
+      g.addColorStop(1, 'rgba(255, 208, 42, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    spot(0.795 * w, 0.32 * h, h * 0.055, h * 0.045);
+    // And another at the base of the tail, on its upper side.
+    spot(0.05 * w, 0.2 * h, h * 0.075, h * 0.085);
+    grain(ctx, w, h, 23, 0.1);
+  });
+
+/** Height for the normal map: each scale's tail-facing edge stands proud of the scale behind it. */
+const parrotScaleNormals = () =>
+  normalMap('parrotfish-tp-n', 1024, 512, (ctx, w, h) => {
+    ctx.fillStyle = 'rgb(128,128,128)';
+    ctx.fillRect(0, 0, w, h);
+    parrotScales(w, h, (x, y, r) => {
+      const g = ctx.createLinearGradient(x - r, 0, x + r, 0);
+      g.addColorStop(0, 'rgb(200,200,200)');
+      g.addColorStop(0.35, 'rgb(150,150,150)');
+      g.addColorStop(1, 'rgb(105,105,105)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    // The head is smooth.
+    const fade = ctx.createLinearGradient(0.72 * w, 0, 0.85 * w, 0);
+    fade.addColorStop(0, 'rgba(128,128,128,0)');
+    fade.addColorStop(1, 'rgba(128,128,128,1)');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0.72 * w, 0, 0.28 * w, h);
+  }, 2.4);
+
+/** The crescent tail: green, with an orange crescent inside following the trailing edge. */
+const parrotTailSkin = () =>
+  paint('parrotfish-tail', 256, 256, (ctx, w, h) => {
+    // u runs up the fin (bottom lobe to top lobe); canvas top is the trailing edge, bottom the base.
+    ctx.fillStyle = '#1b9c6c';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#f08a3c';
+    ctx.lineWidth = h * 0.13;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.ellipse(0.79 * w, 0.32 * h, h * 0.07, h * 0.055, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Orange-yellow bar where the tail starts.
-    const g = ctx.createLinearGradient(0.03 * w, 0, 0.12 * w, 0);
-    g.addColorStop(0, 'rgba(246,166,58,0)');
-    g.addColorStop(0.5, 'rgba(246,166,58,0.95)');
-    g.addColorStop(1, 'rgba(246,166,58,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0.03 * w, 0.15 * h, 0.09 * w, 0.7 * h);
-    grain(ctx, w, h, 5, 0.12);
+    ctx.moveTo(w * 0.1, h * 0.18);
+    ctx.quadraticCurveTo(w * 0.5, h * 0.95, w * 0.9, h * 0.18);
+    ctx.stroke();
+    // Darker margin along the trailing edge, and fine rays.
+    const edge = ctx.createLinearGradient(0, 0, 0, h * 0.25);
+    edge.addColorStop(0, 'rgba(6, 70, 48, 0.75)');
+    edge.addColorStop(1, 'rgba(6, 70, 48, 0)');
+    ctx.fillStyle = edge;
+    ctx.fillRect(0, 0, w, h * 0.25);
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= 14; i++) {
+      ctx.beginPath();
+      ctx.moveTo((i / 14) * w, h);
+      ctx.lineTo(w * 0.5 + (i / 14 - 0.5) * w * 1.3, 0);
+      ctx.stroke();
+    }
   });
 
 const barracudaSkin = () =>
@@ -202,35 +324,47 @@ const blueFishSkin = () =>
 export function buildParrotfish(): FishRig {
   const g = new THREE.Group();
   const L = 0.45;
-  const body = new THREE.Mesh(fishBody(L, 0.17, 0.095, 0.55, 0.28), std('#ffffff', { map: parrotSkin(), roughness: 0.42 }));
-  g.add(body);
-  // Beak-like fused teeth: two pale plates meeting at the front.
-  const beakMat = std('#eef6f2', { roughness: 0.25, emissive: '#2a3a33' });
+  const skin = std('#ffffff', { map: parrotSkin(), normalMap: parrotScaleNormals(), roughness: 0.36, metalness: 0.04 });
+  skin.normalScale.set(0.7, 0.7);
+  skin.userData.noSkin = true;
+  // A wet sheen along the edges of the body as it turns in the light.
+  rimSheen(skin, '#a8ffe0', 0.32);
+  g.add(new THREE.Mesh(profiledBody(L, PARROT, { stations: 48, radial: 28, arcUV: true }), skin));
+  // The beak: fused teeth form two solid pale plates at the front of the snout, the lower one
+  // slightly in front of the upper, so it overlaps it when the mouth is closed.
+  const beak = (y: number, forward: number, shade: string) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 14), std(shade, { roughness: 0.25, emissive: '#1b2f26' }));
+    m.scale.set(0.024 * L, 0.0135 * L, 0.026 * L);
+    m.position.set(L * (0.489 + forward), y, 0);
+    return m;
+  };
+  g.add(beak(0.007 * L, 0, '#d5ebdd'), beak(-0.01 * L, 0.005, '#c6e2cf'));
+  const fin = (color: THREE.ColorRepresentation) => finMat(color, { roughness: 0.45 });
+  // A long, low dorsal fin and a shorter anal fin, both following the body's outline.
+  g.add(new THREE.Mesh(contourFin(L, PARROT, 0.26, 0.82, [[0, 0.02], [0.15, 0.045], [0.8, 0.05], [1, 0.03]], 'top'), fin('#1f9e72')));
+  g.add(new THREE.Mesh(contourFin(L, PARROT, 0.18, 0.46, [[0, 0.02], [0.2, 0.045], [0.85, 0.045], [1, 0.025]], 'bottom'), fin('#24a676')));
+  // Rounded pectoral fins (parrotfish swim with them), set behind the gill cover.
   for (const s of [1, -1]) {
-    const plate = new THREE.Mesh(new THREE.SphereGeometry(0.03, 14, 10, 0, Math.PI), beakMat);
-    plate.scale.set(1.3, 0.55, 0.8);
-    plate.rotation.x = s > 0 ? 0 : Math.PI;
-    plate.position.set(L * 0.5 - 0.012, -0.012 + s * 0.007, 0);
-    g.add(plate);
-  }
-  const green = finMat('#36c48a');
-  const orange = finMat('#f0a53a');
-  // Long dorsal and anal fins, a pectoral fin on each side, and a squared-off tail.
-  const dorsal = new THREE.Mesh(finShape([[-0.16, 0.05], [0.13, 0.065], [0.11, 0.1], [-0.1, 0.095], [-0.17, 0.07]]), green);
-  g.add(dorsal);
-  const anal = new THREE.Mesh(finShape([[-0.15, -0.055], [0.0, -0.06], [-0.03, -0.095], [-0.14, -0.085]], 'down'), green);
-  g.add(anal);
-  for (const s of [1, -1]) {
-    const pec = new THREE.Mesh(finShape([[0, 0], [-0.07, 0.025], [-0.08, -0.015], [-0.02, -0.02]], 'back'), finMat('#8fe0b9'));
-    pec.position.set(L * 0.22, -0.01, s * 0.045);
-    pec.rotation.y = s * 0.5;
+    const pec = new THREE.Mesh(outlineFin(L, [[0, 0.01], [-0.06, 0.04], [-0.12, 0.03], [-0.13, -0.005], [-0.08, -0.025], [0, -0.012]], 'back'), fin('#7fe0b6'));
+    pec.position.set(L * 0.21, -0.015 * L, s * 0.064 * L);
+    pec.rotation.y = s * 0.45;
     g.add(pec);
   }
+  // Pelvic fins, small, under the belly.
+  for (const s of [1, -1]) {
+    const pel = new THREE.Mesh(outlineFin(L, [[0, 0], [-0.05, -0.04], [-0.08, -0.035], [-0.03, 0]], 'down'), fin('#2db07c'));
+    pel.position.set(L * 0.12, -0.13 * L, s * 0.02 * L);
+    g.add(pel);
+  }
+  // The crescent tail: long upper and lower lobes, a shallow notch between them.
   const tail = new THREE.Group();
-  tail.add(new THREE.Mesh(finShape([[0, 0.012], [-0.1, 0.085], [-0.085, 0], [-0.1, -0.085], [0, -0.012]], 'back'), orange));
-  tail.position.set(-L * 0.47, 0, 0);
+  const tailMat = std('#ffffff', { map: parrotTailSkin(), side: THREE.DoubleSide, roughness: 0.45 });
+  tailMat.userData.noSkin = true;
+  tail.add(new THREE.Mesh(outlineFin(L, [[0.015, 0.048], [-0.06, 0.1], [-0.16, 0.15], [-0.12, 0.055], [-0.1, 0], [-0.12, -0.055], [-0.16, -0.15], [-0.06, -0.1], [0.015, -0.048]], 'back'), tailMat));
+  tail.position.set(-L * 0.5, 0, 0);
   g.add(tail);
-  eyes(g, L * 0.36, 0.028, 0.034, 0.014, '#e3c25c');
+  // A large eye set high on the blunt head.
+  eyes(g, L * 0.385, L * 0.045, L * 0.053, L * 0.03, '#e9b44c');
   return { group: g, tail };
 }
 

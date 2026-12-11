@@ -158,3 +158,58 @@ export function eyeTexture(iris = '#d8b24a') {
     ctx.fill();
   });
 }
+
+/**
+ * A normal map painted from a height field: draw greys (white = high) and this
+ * turns them into surface detail the lights can catch, so small relief (scale
+ * edges, ridges) shows without adding geometry. Built once, at load.
+ */
+export function normalMap(key: string, w: number, h: number, drawHeight: (ctx: Ctx, w: number, h: number) => void, strength = 2) {
+  return paint(
+    key,
+    w,
+    h,
+    (ctx) => {
+      drawHeight(ctx, w, h);
+      const src = ctx.getImageData(0, 0, w, h).data;
+      const out = ctx.createImageData(w, h);
+      const at = (x: number, y: number) => src[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const dx = (at(x + 1, y) - at(x - 1, y)) * strength;
+          const dy = (at(x, y + 1) - at(x, y - 1)) * strength;
+          const len = Math.hypot(dx, dy, 1);
+          const i = (y * w + x) * 4;
+          out.data[i] = (-dx / len) * 127 + 128;
+          out.data[i + 1] = (dy / len) * 127 + 128;
+          out.data[i + 2] = (1 / len) * 127 + 128;
+          out.data[i + 3] = 255;
+        }
+      ctx.putImageData(out, 0, 0);
+    },
+    { srgb: false },
+  );
+}
+
+/**
+ * A wet edge sheen: surfaces facing away from the viewer pick up a soft glow,
+ * the way a fish's flanks catch the light at their edges. A little shader
+ * math, no extra lights or geometry.
+ */
+export function rimSheen(mat: THREE.MeshStandardMaterial, color: THREE.ColorRepresentation, strength = 0.45, power = 2.5) {
+  const prev = mat.onBeforeCompile;
+  const c = new THREE.Color(color);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev.call(mat, shader, renderer);
+    shader.uniforms.uRimColor = { value: c };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uRimColor;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance += uRimColor * ${strength.toFixed(3)} * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), ${power.toFixed(2)});`,
+      );
+  };
+  mat.customProgramCacheKey = () => `rim:${c.getHexString()}:${strength}:${power}`;
+  return mat;
+}
