@@ -119,6 +119,16 @@ export class App {
   init() {
     this.applyPrefs();
     this.bindEvents();
+    // Where the last tap landed, so a home-screen quick look can sit beside the animal. A tap
+    // anywhere other than the quick look itself closes it.
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        this.lastPointer = { x: e.clientX, y: e.clientY };
+        if (!(e.target as HTMLElement).closest?.('#peek')) this.hidePeek();
+      },
+      true,
+    );
     this.mapView = new MapView($('stage'));
     const insets = new ResizeObserver(() => this.updateInsets());
     insets.observe($('dock'));
@@ -389,18 +399,76 @@ export class App {
     if (this.state.mode === 'ocean') return this.oceanTap(id);
     if (this.state.mode === 'deep') return this.deepTap(id);
     this.scene3d?.react(id);
-    // On the home screen, tapping an animal dives straight into Explore with its card open.
-    if (this.state.mode === null) {
-      this.paused = false;
-      this.resumable = null;
-      this.dispatch({ type: 'start', mode: 'explore' });
-    }
+    // On the landing a tap only says hello (a quick look; no lesson starts). On the dives the reef is
+    // only a backdrop: choosing a dive is the one thing to do there.
+    if (this.state.mode === null) return this.reefTappable() ? this.peek(id) : undefined;
     if (this.state.mode === 'find') return this.findTap(id);
     // In Expedition 2 animals still say hello, without opening a card over the activity.
     if (this.state.mode === 'changing') return this.narrate(findableById.has(id) ? spotterNarrationId(id) : (organismById.get(id)?.narrationId ?? ''), true);
     if (this.state.mode === 'explore') this.setDive({ type: 'tap', id, now: performance.now() });
     this.returnFocus = null;
     this.dispatch({ type: 'selectOrganism', id });
+  }
+
+  // ── A quick look (home screens) ────────────────────────────────────────────
+
+  /** The reef answers taps everywhere except behind the dive cards, where it is only a backdrop. */
+  private reefTappable() {
+    return !(this.state.mode === null && this.homeView === 'intro');
+  }
+
+  private lastPointer = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+  private peekTimer = 0;
+
+  /**
+   * On the landing and the dives, tapping an animal never starts a lesson: it
+   * wiggles, and a small bubble beside it gives its name and one short fact.
+   * Silent, because sound starts only once someone chooses. It closes by
+   * itself, with a tap anywhere else, or with Escape.
+   */
+  private peek(id: string) {
+    const f = findableById.get(id);
+    if (!f) return;
+    let el = document.getElementById('peek');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'peek';
+      el.className = 'peek';
+      el.setAttribute('role', 'status');
+      el.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).closest('[data-peek-close]')) this.hidePeek();
+      });
+      $('app').appendChild(el);
+    }
+    el.innerHTML = `<p class="peek-title">${esc(f.title)}</p><p class="peek-line">${esc(f.line)}</p>
+      <button type="button" class="peek-close" data-peek-close aria-label="Close">✕</button>`;
+    el.hidden = false;
+    // Beside the animal: where it was tapped, or the focused marker when chosen with the keyboard.
+    const focused = document.activeElement as HTMLElement | null;
+    const marker = focused?.dataset.organism === id || focused?.dataset.labelId === id ? focused.getBoundingClientRect() : null;
+    const x = marker ? marker.left + marker.width / 2 : this.lastPointer.x;
+    const y = marker ? marker.top : this.lastPointer.y;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    // Keep it on the reef: clear of the edges, and above the dives' sheet when it is showing.
+    const sheet = document.querySelector('.intro-sheet')?.getBoundingClientRect().top ?? window.innerHeight;
+    const left = Math.min(Math.max(12, x - w / 2), window.innerWidth - w - 12);
+    let top = y - h - 22;
+    if (top < 12) top = y + 28;
+    top = Math.min(top, sheet - h - 12);
+    el.style.left = `${left}px`;
+    el.style.top = `${Math.max(12, top)}px`;
+    el.classList.remove('is-in');
+    void el.offsetWidth;
+    el.classList.add('is-in');
+    window.clearTimeout(this.peekTimer);
+    this.peekTimer = window.setTimeout(() => this.hidePeek(), 9000);
+  }
+
+  private hidePeek() {
+    window.clearTimeout(this.peekTimer);
+    const el = document.getElementById('peek');
+    if (el) el.hidden = true;
   }
 
   /** Picking up a piece of trash: it floats away and its fact is read aloud. */
@@ -614,7 +682,7 @@ export class App {
       if (id) this.onTap(id);
     });
     scene.canvas.addEventListener('pointermove', (e) => {
-      if (e.pointerType === 'mouse') scene.setHover(scene.pick(e.clientX, e.clientY));
+      if (e.pointerType === 'mouse') scene.setHover(this.reefTappable() ? scene.pick(e.clientX, e.clientY) : null);
     });
     scene.canvas.addEventListener('pointerleave', () => scene.setHover(null));
   }
@@ -709,6 +777,7 @@ export class App {
       litter,
       spawning,
       lights: deep ? s.deep.lights : true,
+      tappable: this.reefTappable(),
     });
     this.renderMagnifierLayer();
     const map = mapStateFor(s);
@@ -730,6 +799,7 @@ export class App {
   }
 
   private renderAll() {
+    if (this.state.mode !== null) this.hidePeek();
     this.renderTop();
     this.renderEntry();
     this.renderDock();
@@ -1021,8 +1091,11 @@ export class App {
   /** Showing or hiding the dives; the reef reframes to use the space. */
   private setHomeView(view: 'hero' | 'intro' | 'reef') {
     this.homeView = view;
+    this.hidePeek();
+    this.scene3d?.setHover(null);
     this.renderTop();
     this.renderEntry();
+    this.syncScene();
     this.focusKey(view === 'hero' ? 'hero-choose' : view === 'intro' ? 'entry-title' : 'home-toggle');
   }
 
@@ -1311,6 +1384,7 @@ export class App {
   private onKey(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       if (this.recorder?.isOpen) return this.recorder.close();
+      if (document.getElementById('peek')?.hidden === false) return this.hidePeek();
       if (!$('guide').hidden) return this.closeGuide();
       if (!$('video-panel').hidden) return this.closeVideo();
       if (this.state.selectedOrganism) {

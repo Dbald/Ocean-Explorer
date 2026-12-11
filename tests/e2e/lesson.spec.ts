@@ -409,10 +409,26 @@ test('home: the landing opens first, Choose an expedition shows the four dives, 
   await expect(page.getByRole('button', { name: 'Show the dives' })).toBeFocused();
   await press(page, 'Show the dives');
   await expect(page.locator('.dive')).toHaveCount(4);
-  // Tapping an animal on the home reef opens Explore with its card.
+  // Behind the dive cards the reef is only a backdrop: nothing to tap there.
+  await expect(page.locator('.hotspot')).toHaveCount(0);
+  // On the landing a tap on an animal gives a quick look, and no lesson starts.
+  await press(page, 'Back to the start');
   await page.locator('.hotspot', { hasText: 'Blue tang' }).click();
-  await expect(page.locator('.step-indicator')).toHaveText('Explore mode');
-  await expect(page.locator('#card h2')).toHaveText('Blue tang');
+  await expect(page.locator('#peek')).toBeVisible();
+  await expect(page.locator('#peek')).toContainText('Blue tang');
+  await expect(page.locator('#peek')).toContainText('bright blue fish');
+  await expect(page.locator('.hero')).toBeVisible();
+  await expect(page.locator('#dock')).toBeHidden();
+  await expect(page.locator('#card')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#peek')).toBeHidden();
+  await page.locator('.hotspot', { hasText: 'Spiny lobster' }).click();
+  await expect(page.locator('#peek')).toContainText('Spiny lobster');
+  await page.locator('#peek').getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('#peek')).toBeHidden();
+  // Choosing an expedition closes any quick look and shows only the dives.
+  await press(page, 'Choose an expedition');
+  await expect(page.locator('.hotspot')).toHaveCount(0);
 });
 
 test('inside The Codex there is one header: ours steps aside and its tools sit over the reef', async ({ page }) => {

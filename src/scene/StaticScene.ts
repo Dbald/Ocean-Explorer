@@ -559,6 +559,8 @@ export interface StaticSceneState {
   lights?: boolean;
   /** Expedition 2: thick sargassum overhead. */
   sargassum?: boolean;
+  /** false: the picture is only a backdrop (behind the dive cards), with no animal buttons. */
+  tappable?: boolean;
   /** Expedition 2: trash still in the water (null = none shown). While trash is shown, the animals' buttons step aside. */
   litter?: string[] | null;
 }
@@ -577,7 +579,7 @@ export class StaticScene {
   }
 
   render(s: StaticSceneState) {
-    const key = `${s.stop}|${s.selected}|${s.shelterView}|${s.labels}|${s.labelsAlways}|${s.discovered?.join(',')}|${s.hint}|${s.sargassum}|${s.litter?.join(',') ?? '-'}|${s.spawning}|${s.lights}`;
+    const key = `${s.stop}|${s.selected}|${s.shelterView}|${s.labels}|${s.labelsAlways}|${s.discovered?.join(',')}|${s.hint}|${s.sargassum}|${s.litter?.join(',') ?? '-'}|${s.spawning}|${s.lights}|${s.tappable}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
     const focused = (document.activeElement as HTMLElement | null)?.dataset?.organism;
@@ -599,7 +601,7 @@ export class StaticScene {
         ${ocean ? oceanIllustration(s.stop as OceanStop, !!s.spawning) : deep ? deepIllustration(s.stop as DeepZone, s.lights !== false) : illustration(s.stop as HabitatId, s.shelterView)}
         ${s.sargassum && !ocean && !deep ? sargassumOverlay(s.stop as HabitatId) : ''}
       </svg>
-      ${s.shelterView || zoomed || s.litter ? '' : here
+      ${s.shelterView || zoomed || s.litter || s.tappable === false ? '' : here
         .map((o) => {
           const p = spots[o.id];
           const done = !!s.discovered?.includes(o.id);
