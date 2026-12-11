@@ -21,6 +21,8 @@ export interface ReefTextures {
   seafan?: THREE.Texture;
   skin?: THREE.Texture;
   skinN?: THREE.Texture;
+  /** The stoplight parrotfish's skin, unwrapped from an AI-generated side view (see README). */
+  parrot?: THREE.Texture;
 }
 
 const FILES: Record<keyof ReefTextures, [string, boolean]> = {
@@ -37,6 +39,7 @@ const FILES: Record<keyof ReefTextures, [string, boolean]> = {
   seafan: ['seafan.png', true],
   skin: ['skin_color.jpg', true],
   skinN: ['skin_normal.jpg', false],
+  parrot: ['parrotfish_skin.jpg', true],
 };
 
 /** Loads every texture; any that fail are left out and the surface falls back to plain colour. */
@@ -49,7 +52,8 @@ export async function loadReefTextures(renderer: THREE.WebGLRenderer): Promise<R
       const [file, color] = FILES[key];
       try {
         const tex = await loader.loadAsync(new URL(`textures/${file}`, document.baseURI).href);
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        // A whole-animal skin is wrapped once around its body; surface textures tile.
+        tex.wrapS = tex.wrapT = key === 'parrot' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
         tex.anisotropy = aniso;
         if (color) tex.colorSpace = THREE.SRGBColorSpace;
         // Sea fans use their shape's own coordinates (metres): a fine lattice needs a few repeats per metre.

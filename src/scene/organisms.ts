@@ -321,11 +321,19 @@ const blueFishSkin = () =>
 
 // ── Featured fish ────────────────────────────────────────────────────────────
 
-export function buildParrotfish(): FishRig {
+/**
+ * `photo`: a skin unwrapped from a side-view picture (public/textures/parrotfish_skin.jpg).
+ * Its scales' relief comes from its own brightness. Without it, the painted skin is used.
+ */
+export function buildParrotfish(photo?: THREE.Texture): FishRig {
   const g = new THREE.Group();
   const L = 0.45;
-  const skin = std('#ffffff', { map: parrotSkin(), normalMap: parrotScaleNormals(), roughness: 0.36, metalness: 0.04 });
-  skin.normalScale.set(0.7, 0.7);
+  const photoNormals = (img: CanvasImageSource) =>
+    normalMap('parrotfish-photo-n', 1024, 512, (ctx, w, h) => ctx.drawImage(img, 0, 0, w, h), 3.2);
+  const skin = photo
+    ? std('#ffffff', { map: photo, normalMap: photoNormals(photo.image as CanvasImageSource), roughness: 0.38, metalness: 0.04 })
+    : std('#ffffff', { map: parrotSkin(), normalMap: parrotScaleNormals(), roughness: 0.36, metalness: 0.04 });
+  skin.normalScale.set(photo ? 0.55 : 0.7, photo ? 0.55 : 0.7);
   skin.userData.noSkin = true;
   // A wet sheen along the edges of the body as it turns in the light.
   rimSheen(skin, '#a8ffe0', 0.32);

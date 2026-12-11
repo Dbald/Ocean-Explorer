@@ -173,7 +173,11 @@ export function normalMap(key: string, w: number, h: number, drawHeight: (ctx: C
       drawHeight(ctx, w, h);
       const src = ctx.getImageData(0, 0, w, h).data;
       const out = ctx.createImageData(w, h);
-      const at = (x: number, y: number) => src[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
+      // Height from brightness, so a coloured picture works as well as painted greys.
+      const at = (x: number, y: number) => {
+        const i = (((y + h) % h) * w + ((x + w) % w)) * 4;
+        return (src[i] * 0.3 + src[i + 1] * 0.59 + src[i + 2] * 0.11) / 255;
+      };
       for (let y = 0; y < h; y++)
         for (let x = 0; x < w; x++) {
           const dx = (at(x + 1, y) - at(x - 1, y)) * strength;

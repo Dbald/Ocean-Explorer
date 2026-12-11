@@ -499,7 +499,7 @@ export class ReefScene {
     this.register('elkhorn-coral', coral);
     this.scene.add(coral);
 
-    this.parrot = buildParrotfish();
+    this.parrot = buildParrotfish(this.tex.parrot);
     this.grazeTarget.set(GRAZE_ROCK.x + GRAZE_ROCK.radius + 0.02, terrainHeight(GRAZE_ROCK.x, GRAZE_ROCK.z) + 0.1, GRAZE_ROCK.z);
     this.placeParrot(0.25, 0);
     this.register('stoplight-parrotfish', this.parrot.group);
